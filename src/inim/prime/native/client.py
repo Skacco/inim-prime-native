@@ -27,6 +27,16 @@ from inim.prime.native.operations.zones.const import (
     ZONE_1_ID_OFFSET, get_zone_1_id_offset,
 )
 from inim.prime.native.operations.zones.set_zone_bypass import set_zone_bypass
+from inim.prime.native.operations.terminals.get_terminal_resistances import (
+    get_line_settings,
+    get_terminal_resistances,
+)
+from inim.prime.native.operations.thermostats.get_thermostats import (
+    get_thermostat_labels,
+    get_thermostat_temperatures,
+)
+from inim.prime.native.models.line_resistances import LineSetting
+from inim.prime.native.models.thermostats import Thermostat, thermostat_name
 from inim.prime.native.utils import Interval, make_intervals
 from inim.prime.native.wire.protocol import Protocol
 from inim.prime.native.wire.transport import Transport
@@ -564,6 +574,55 @@ class Client:
     # ------------------------------------------------------------------
 
     ### Special methods
+    ###
+    ### Terminal resistances (live kΩ, as Prime/STUDIO "Tempo reale")
+    ###
+    async def _read_locked(self, address: int, length: int) -> bytes:
+        # one lock per read, so zone polling is not held up by a long sequence
+        async with self._lock:
+            return await self._protocol.read_memory(address, length)
+
+    async def get_line_settings(self, terminal_ids=None) -> dict[int, LineSetting]:
+        """Thresholds and balancing of the wired zone terminals.
+
+        ``terminal_ids`` defaults to every zone terminal. Read once and keep:
+        they change only when the panel is reprogrammed. Empty on a firmware
+        whose memory layout is not the one these records were found on.
+        """
+        self._require_initialized()
+        if terminal_ids is None:
+            terminal_ids = self._zone_terminals.keys()
+        return await get_line_settings(self._read_locked, terminal_ids)
+
+    async def get_terminal_resistances(self, terminal_ids) -> dict[int, int]:
+        """{terminal_id: ohm}: one read for the panel, one per expansion."""
+        self._require_initialized()
+        return await get_terminal_resistances(self._read_locked, terminal_ids)
+
+    ###
+    ### Thermostats (temperature sensors)
+    ###
+    async def get_thermostat_labels(self) -> tuple[dict[int, str], dict[int, str]]:
+        """(keypad labels, sensor labels): the names thermostats take."""
+        async with self._lock:
+            return await get_thermostat_labels(self._protocol)
+
+    async def get_thermostats(
+            self,
+            labels: tuple[dict[int, str], dict[int, str]] | None = None,
+    ) -> dict[int, Thermostat]:
+        """Every thermostat present, with its name and temperature.
+
+        Pass the result of get_thermostat_labels() to skip re-reading the names.
+        """
+        keypad, sensor = labels if labels is not None else await self.get_thermostat_labels()
+        async with self._lock:
+            temperatures = await get_thermostat_temperatures(self._protocol)
+        return {
+            index: Thermostat(index, thermostat_name(index, keypad, sensor), temperature)
+            for index, temperature in temperatures.items()
+        }
+
     def __repr__(self) -> str:
         return (
             f"Client(host={self._protocol!r}, initialized={self._initialized}, "

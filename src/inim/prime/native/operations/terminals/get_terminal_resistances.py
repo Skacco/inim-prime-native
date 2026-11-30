@@ -1,0 +1,81 @@
+"""Live resistance of the wired terminals and their line settings.
+
+The reads behind models.line_resistances: one read per device for the
+resistances (the panel's own terminals, then each expansion over the bus) and
+one read of the 12-byte line records for the thresholds and balancing.
+"""
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Iterable
+
+from inim.prime.native.models.line_resistances import (
+    LINE_RECORD_SIZE,
+    LineSetting,
+    line_settings_address,
+    parse_line_setting,
+    parse_resistances,
+    resistance_reads,
+    terminal_location,
+)
+
+MemoryReader = Callable[[int, int], Awaitable[bytes]]
+
+
+async def read_stable(
+        read: MemoryReader,
+        address: int,
+        length: int,
+        attempts: int = 5,
+        delay: float = 0.3,
+) -> bytes:
+    """Read until two consecutive reads match.
+
+    Right after a restart the panel can answer the first read of a
+    configuration table with another table's bytes; the second read is right.
+    """
+    previous = await read(address, length)
+    for _ in range(attempts):
+        await asyncio.sleep(delay)
+        current = await read(address, length)
+        if current == previous:
+            return current
+        previous = current
+    return previous
+
+
+async def get_line_settings(
+        read: MemoryReader,
+        terminal_ids: Iterable[int],
+) -> dict[int, LineSetting]:
+    """Thresholds and balancing of the given wired terminals.
+
+    Terminals whose record does not look like one are left out: on a firmware
+    with a different memory layout the result is empty.
+    """
+    wired = sorted({t for t in terminal_ids if terminal_location(t) is not None})
+    if not wired:
+        return {}
+    first, last = wired[0], wired[-1]
+    data = await read_stable(
+        read, line_settings_address(first), (last - first + 1) * LINE_RECORD_SIZE,
+    )
+    settings: dict[int, LineSetting] = {}
+    for terminal_id in wired:
+        offset = (terminal_id - first) * LINE_RECORD_SIZE
+        setting = parse_line_setting(terminal_id, data[offset:offset + LINE_RECORD_SIZE])
+        if setting is not None:
+            settings[terminal_id] = setting
+    return settings
+
+
+async def get_terminal_resistances(
+        read: MemoryReader,
+        terminal_ids: Iterable[int],
+) -> dict[int, int]:
+    """{terminal_id: ohm} for the given wired terminals (whole devices are read)."""
+    wanted = set(terminal_ids)
+    ohms: dict[int, int] = {}
+    for expansion, (address, length) in resistance_reads(wanted).items():
+        ohms.update(parse_resistances(expansion, await read(address, length)))
+    return {t: v for t, v in ohms.items() if t in wanted}

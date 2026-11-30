@@ -9,9 +9,11 @@ src/inim/prime/native/helpers/__init__.py
 src/inim/prime/native/helpers/partitions.py
 src/inim/prime/native/helpers/terminals.py
 src/inim/prime/native/models/__init__.py
+src/inim/prime/native/models/line_resistances.py
 src/inim/prime/native/models/outputs.py
 src/inim/prime/native/models/partitions.py
 src/inim/prime/native/models/terminals.py
+src/inim/prime/native/models/thermostats.py
 src/inim/prime/native/models/zones.py
 src/inim/prime/native/operations/__init__.py
 src/inim/prime/native/operations/base.py
@@ -33,7 +35,10 @@ src/inim/prime/native/operations/partitions/reset_partition_alarm_memories.py
 src/inim/prime/native/operations/partitions/set_partition_arming_statuses.py
 src/inim/prime/native/operations/terminals/__init__.py
 src/inim/prime/native/operations/terminals/const.py
+src/inim/prime/native/operations/terminals/get_terminal_resistances.py
 src/inim/prime/native/operations/terminals/get_terminal_statuses.py
+src/inim/prime/native/operations/thermostats/__init__.py
+src/inim/prime/native/operations/thermostats/get_thermostats.py
 src/inim/prime/native/operations/zones/__init__.py
 src/inim/prime/native/operations/zones/const.py
 src/inim/prime/native/operations/zones/get_zone_labels.py
@@ -51,3 +56,5 @@ src/inim_prime_native.egg-info/SOURCES.txt
 src/inim_prime_native.egg-info/dependency_links.txt
 src/inim_prime_native.egg-info/requires.txt
 src/inim_prime_native.egg-info/top_level.txt
+tests/test_line_resistances.py
+tests/test_thermostats.py
