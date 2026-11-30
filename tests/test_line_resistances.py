@@ -127,6 +127,7 @@ def test_open_line_at_full_scale():
 # ── Reads: one stable read of the line records, one read per device ──────
 import asyncio
 
+import inim.prime.native.operations.terminals.get_terminal_resistances as gtr
 from inim.prime.native.operations.terminals.get_terminal_resistances import (
     get_line_settings,
     get_terminal_resistances,
@@ -149,7 +150,7 @@ def _reader(memory):
 def test_get_line_settings_and_resistances(monkeypatch):
     async def _no_sleep(_):
         return None
-    monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+    monkeypatch.setattr(gtr, "_sleep", _no_sleep)
     records = b"".join(
         THRESHOLDS + bytes([{0: 3, 15: 4}.get(t, 1), 0x12, 0x12, 0x12, 0, 0, 0]) for t in range(39)
     )
@@ -177,6 +178,6 @@ def test_get_line_settings_and_resistances(monkeypatch):
 def test_unknown_layout_gives_nothing(monkeypatch):
     async def _no_sleep(_):
         return None
-    monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+    monkeypatch.setattr(gtr, "_sleep", _no_sleep)
     read, _ = _reader({})
     assert asyncio.run(get_line_settings(read, [0, 1, 2])) == {}

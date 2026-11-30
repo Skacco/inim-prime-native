@@ -21,6 +21,8 @@ from inim.prime.native.models.line_resistances import (
 
 MemoryReader = Callable[[int, int], Awaitable[bytes]]
 
+_sleep = asyncio.sleep  # module-level so tests can skip the waits
+
 
 async def read_stable(
         read: MemoryReader,
@@ -36,7 +38,7 @@ async def read_stable(
     """
     previous = await read(address, length)
     for _ in range(attempts):
-        await asyncio.sleep(delay)
+        await _sleep(delay)
         current = await read(address, length)
         if current == previous:
             return current
