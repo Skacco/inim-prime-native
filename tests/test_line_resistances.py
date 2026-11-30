@@ -1,0 +1,182 @@
+"""Zone line resistances: memory layout, parsing and line state.
+
+Values from a Prime120 4.07 (Prime/STUDIO "Tempo reale" captures and reads):
+Vol.garage on Centrale T01 read 3.54 kΩ, Fin.bagno PT on Espans. 06 T04 0.00 kΩ.
+"""
+from inim.prime.native.models.line_resistances import (
+    BalanceType,
+    LINE_SETTINGS_ADDRESS,
+    LineSetting,
+    LineState,
+    expansion_resistances_address,
+    line_settings_address,
+    line_states,
+    parse_line_setting,
+    parse_resistances,
+    resistance_reads,
+    terminal_label,
+    terminal_location,
+)
+
+THRESHOLDS = bytes([0x10, 0x38, 0x5B, 0x7D, 0xB4])   # 1.6 5.6 9.1 12.5 18.0 kΩ
+
+
+def _setting(balance: int) -> LineSetting:
+    return LineSetting(0, (1600, 5600, 9100, 12500, 18000), balance)
+
+
+def test_addresses_match_the_capture():
+    # thresholds of zone 0 read at 0x140704F8, right before the zone settings
+    assert LINE_SETTINGS_ADDRESS == 0x140704F8
+    assert line_settings_address(1) == 0x14070504
+    # Fin.bagno PT, Espans. 06 T04: Prime/STUDIO read 0x0206_0000041C
+    assert expansion_resistances_address(6) + 3 * 2 == 0x0206_0000041C
+
+
+def test_terminal_locations_from_zone_ids():
+    assert terminal_location(0) == (0, 1)
+    assert terminal_label(0) == "Centrale T01"
+    assert terminal_label(9) == "Centrale T10"
+    assert terminal_label(10) == "Espans. 01 T01"
+    assert terminal_label(38) == "Espans. 06 T04"      # Fin.bagno PT
+    assert terminal_label(41) == "Espans. 07 T02"      # Fin.magazz.lavan
+    assert terminal_location(510) is None              # radio zone
+
+
+def test_one_read_per_device():
+    reads = resistance_reads([0, 3, 15, 38, 39, 510])
+    assert reads == {
+        0: (0x10089E44, 8),                           # T01..T04
+        2: (expansion_resistances_address(2), 10),
+        6: (expansion_resistances_address(6), 10),
+    }
+
+
+def test_parse_resistances():
+    panel = bytes.fromhex("6201600100000000")      # 3.54 kΩ, 3.52 kΩ, 0, 0
+    assert parse_resistances(0, panel) == {0: 3540, 1: 3520, 2: 0, 3: 0}
+    exp6 = bytes.fromhex("0000941100000000" + "9411")   # T02 and T05 at 45.00
+    assert parse_resistances(6, exp6) == {35: 0, 36: 45000, 37: 0, 38: 0, 39: 45000}
+
+
+def test_parse_line_setting():
+    setting = parse_line_setting(0, THRESHOLDS + bytes([3, 0x12, 0x12, 0x12, 0, 0, 0]))
+    assert setting.thresholds_ohm == (1600, 5600, 9100, 12500, 18000)
+    assert setting.balance == BalanceType.DOUBLE
+    assert setting.balance_label == "Doppio bilanciamento"
+    assert setting.thresholds_kohm == [1.6, 5.6, 9.1, 12.5, 18.0]
+
+
+def test_unrecognised_record_is_refused():
+    assert parse_line_setting(0, bytes(12)) is None                          # all zeros
+    assert parse_line_setting(0, bytes([0xB4, 0x7D, 0x5B, 0x38, 0x10, 1]) + bytes(6)) is None
+    assert parse_line_setting(0, THRESHOLDS + bytes([9]) + bytes(6)) is None  # unknown type
+    assert parse_line_setting(0, THRESHOLDS) is None                         # short
+
+
+def test_normally_closed():
+    nc = _setting(BalanceType.NORMALLY_CLOSED)
+    assert line_states(nc, 0) == (LineState.STANDBY, None)
+    assert line_states(nc, 120) == (LineState.STANDBY, None)
+    assert line_states(nc, 45000) == (LineState.OPEN, None)
+
+
+def test_double_balancing():
+    double = _setting(BalanceType.DOUBLE)
+    assert line_states(double, 0) == (LineState.SHORT, None)
+    assert line_states(double, 3540) == (LineState.STANDBY, None)    # Vol.garage at rest
+    assert line_states(double, 6750) == (LineState.ALARM, None)      # Vol.soggiorno, someone walking
+    assert line_states(double, 450000) == (LineState.CUT, None)
+
+
+def test_double_zone():
+    dz = _setting(BalanceType.DOUBLE_ZONE)
+    assert line_states(dz, 10) == (LineState.STANDBY, LineState.STANDBY)   # Porta casetta
+    assert line_states(dz, 3900) == (LineState.ALARM, LineState.STANDBY)
+    assert line_states(dz, 6800) == (LineState.STANDBY, LineState.ALARM)
+    assert line_states(dz, 10700) == (LineState.ALARM, LineState.ALARM)
+    assert line_states(dz, 45000) == (LineState.TAMPER, LineState.TAMPER)
+
+
+def test_double_zone_eol():
+    eol = _setting(BalanceType.DOUBLE_ZONE_EOL)
+    assert line_states(eol, 0) == (LineState.SHORT, LineState.SHORT)
+    assert line_states(eol, 3840) == (LineState.STANDBY, LineState.STANDBY)   # Est.bici
+    assert line_states(eol, 7800) == (LineState.ALARM, LineState.STANDBY)
+    assert line_states(eol, 10700) == (LineState.STANDBY, LineState.ALARM)
+    assert line_states(eol, 14600) == (LineState.ALARM, LineState.ALARM)
+    assert line_states(eol, 45000) == (LineState.CUT, LineState.CUT)
+
+
+def test_types_never_seen_are_not_guessed():
+    assert line_states(_setting(BalanceType.NORMALLY_OPEN), 0) == (LineState.UNKNOWN, None)
+    assert line_states(_setting(BalanceType.SINGLE), 6800) == (LineState.UNKNOWN, None)
+
+
+
+def test_open_line_at_full_scale():
+    from inim.prime.native.models.line_resistances import TerminalLine
+    nc = _setting(BalanceType.NORMALLY_CLOSED)
+    assert TerminalLine(6, nc, (6,), 450000).is_open        # panel full scale
+    assert TerminalLine(39, nc, (39,), 45000).is_open       # expansion full scale
+    assert TerminalLine(29, nc, (29,), 40380).is_open       # Esp.05 / 07 full scale
+    assert not TerminalLine(0, nc, (0,), 18000).is_open
+    assert not TerminalLine(0, nc, (0,), None).is_open
+
+
+# ── Reads: one stable read of the line records, one read per device ──────
+import asyncio
+
+from inim.prime.native.operations.terminals.get_terminal_resistances import (
+    get_line_settings,
+    get_terminal_resistances,
+)
+
+
+def _reader(memory):
+    reads = []
+
+    async def read(address, length):
+        reads.append((address, length))
+        for start, data in memory.items():
+            if start <= address < start + len(data):
+                chunk = data[address - start:address - start + length]
+                return chunk + bytes(length - len(chunk))
+        return bytes(length)
+    return read, reads
+
+
+def test_get_line_settings_and_resistances(monkeypatch):
+    async def _no_sleep(_):
+        return None
+    monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+    records = b"".join(
+        THRESHOLDS + bytes([{0: 3, 15: 4}.get(t, 1), 0x12, 0x12, 0x12, 0, 0, 0]) for t in range(39)
+    )
+    read, reads = _reader({
+        LINE_SETTINGS_ADDRESS: records,
+        0x10089E44: bytes.fromhex("6201"),
+        expansion_resistances_address(2): bytes.fromhex("0100000094110000" "9411"),
+        expansion_resistances_address(6): bytes.fromhex("0000941100000000" "9411"),
+    })
+    settings = asyncio.run(get_line_settings(read, [0, 15, 38, 510]))
+    assert set(settings) == {0, 15, 38}                       # 510: radio zone
+    assert settings[0].balance == BalanceType.DOUBLE
+    assert settings[15].balance == BalanceType.DOUBLE_ZONE
+
+    reads.clear()
+    ohms = asyncio.run(get_terminal_resistances(read, [0, 15, 38]))
+    assert ohms == {0: 3540, 15: 10, 38: 0}
+    assert reads == [
+        (0x10089E44, 2),
+        (expansion_resistances_address(2), 10),
+        (expansion_resistances_address(6), 10),
+    ]
+
+
+def test_unknown_layout_gives_nothing(monkeypatch):
+    async def _no_sleep(_):
+        return None
+    monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+    read, _ = _reader({})
+    assert asyncio.run(get_line_settings(read, [0, 1, 2])) == {}
