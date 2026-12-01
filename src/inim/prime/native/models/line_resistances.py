@@ -31,6 +31,18 @@ LINE_RECORD_SIZE: Final[int] = 12
 LINE_TERMINAL_ZONES: Final[int] = 1005          # zone ids 0..1004
 LINE_SETTINGS_ADDRESS: Final[int] = Address.ZONE_SETTINGS - LINE_RECORD_SIZE * LINE_TERMINAL_ZONES
 LINE_BALANCE_OFFSET: Final[int] = 5             # after the 5 thresholds
+# Byte 6, top bits: Prime/STUDIO's "Tipo rivelatore". 0 = Zona Generica; 0x80
+# = Tapparella (read on a 5.00: 0x92 on the shutter lines, 0x12 elsewhere);
+# 0x40 = Inerziale is assumed (the other pulse-counting type, not read yet).
+LINE_DETECTOR_OFFSET: Final[int] = 6
+LINE_DETECTOR_MASK: Final[int] = 0xC0
+DETECTOR_SHUTTER: Final[int] = 0x80
+DETECTOR_INERTIAL: Final[int] = 0x40
+DETECTOR_LABELS: Final[dict[int, str]] = {
+    0: "Zona generica",
+    DETECTOR_SHUTTER: "Tapparella",
+    DETECTOR_INERTIAL: "Inerziale",
+}
 
 PANEL_RESISTANCES_ADDRESS: Final[int] = 0x10089E44
 # Firmware 5 keeps the panel's own readings 0x80 bytes further on (read on a
@@ -83,6 +95,16 @@ class LineSetting:
     zone_id: int
     thresholds_ohm: tuple[int, int, int, int, int]
     balance: int
+    detector: int = 0          # LINE_DETECTOR_MASK bits of byte 6
+
+    @property
+    def detector_label(self) -> str:
+        return DETECTOR_LABELS.get(self.detector, "Zona generica")
+
+    @property
+    def pulse_detector(self) -> bool:
+        """Tapparella / Inerziale: the alarm comes from pulses, not from a band."""
+        return self.detector != 0
 
     @property
     def balance_label(self) -> str:
@@ -196,7 +218,8 @@ def parse_line_setting(zone_id: int, record: bytes) -> LineSetting | None:
         return None
     if balance > max(BalanceType):
         return None
-    return LineSetting(zone_id, thresholds, balance)  # type: ignore[arg-type]
+    detector = record[LINE_DETECTOR_OFFSET] & LINE_DETECTOR_MASK
+    return LineSetting(zone_id, thresholds, balance, detector)  # type: ignore[arg-type]
 
 
 def line_states(setting: LineSetting, ohm: int) -> tuple[LineState, LineState | None]:
@@ -211,6 +234,15 @@ def line_states(setting: LineSetting, ohm: int) -> tuple[LineState, LineState | 
             # Prime/STUDIO: alarm (contact closed) up to the 4th threshold,
             # rest (contact open) above
             return (a if ohm < t4 else s), None
+        case BalanceType.SINGLE if setting.pulse_detector:
+            # Bilanciato + Tapparella / Inerziale (Prime/STUDIO): rest between
+            # the 1st and 2nd threshold, tamper outside; the alarm is counted
+            # from pulses, it has no band of its own
+            if ohm < t1:
+                return LineState.SHORT, None
+            if ohm < t2:
+                return s, None
+            return LineState.TAMPER, None
         case BalanceType.SINGLE:
             # Prime/STUDIO "Bilanciato": short up to the 2nd threshold, rest
             # between the 2nd and the 3rd, open (contact or cut) above
