@@ -46,7 +46,7 @@ OPEN_LINE_OHM: Final[int] = 39000
 
 class BalanceType(IntEnum):
     """Prime/STUDIO "Bilanciamento", same order as its list."""
-    NORMALLY_OPEN = 0           # not seen on a real panel yet
+    NORMALLY_OPEN = 0           # seen on a 5.00 panel; no line state worked out yet
     NORMALLY_CLOSED = 1
     SINGLE = 2                  # not seen on a real panel yet
     DOUBLE = 3
@@ -151,8 +151,25 @@ def parse_resistances(expansion: int, data: bytes) -> dict[int, int]:
 
 
 # ── Thresholds and balancing ────────────────────────────────────────────────
-def line_settings_address(zone_id: int) -> int:
-    return LINE_SETTINGS_ADDRESS + zone_id * LINE_RECORD_SIZE
+# Firmware 5 keeps the same 12-byte records elsewhere: found on a Prime 5.00
+# by matching its double-zone terminals (18, 19) with the two type-4 records.
+LINE_SETTINGS_ADDRESS_FW5: Final[int] = 0x14087294
+
+
+def line_settings_base(firmware: str | None) -> int:
+    """Address of terminal 0's record for a firmware version ("4.07", "5.00").
+
+    Unknown or unreadable versions get the firmware 4 address: a wrong guess
+    only means the records don't parse and nothing is created.
+    """
+    major, _, _ = (firmware or "").strip().partition(".")
+    if major.isdigit() and int(major) >= 5:
+        return LINE_SETTINGS_ADDRESS_FW5
+    return LINE_SETTINGS_ADDRESS
+
+
+def line_settings_address(zone_id: int, base: int = LINE_SETTINGS_ADDRESS) -> int:
+    return base + zone_id * LINE_RECORD_SIZE
 
 
 def parse_line_setting(zone_id: int, record: bytes) -> LineSetting | None:

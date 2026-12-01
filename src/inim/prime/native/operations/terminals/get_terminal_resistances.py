@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable, Iterable
 
 from inim.prime.native.models.line_resistances import (
     LINE_RECORD_SIZE,
+    LINE_SETTINGS_ADDRESS,
     LineSetting,
     line_settings_address,
     parse_line_setting,
@@ -49,18 +50,20 @@ async def read_stable(
 async def get_line_settings(
         read: MemoryReader,
         terminal_ids: Iterable[int],
+        base: int = LINE_SETTINGS_ADDRESS,
 ) -> dict[int, LineSetting]:
     """Thresholds and balancing of the given wired terminals.
 
-    Terminals whose record does not look like one are left out: on a firmware
-    with a different memory layout the result is empty.
+    ``base`` is the address of terminal 0's record for the panel firmware
+    (see line_settings_base). Terminals whose record does not look like one are
+    left out: on a firmware with a different memory layout the result is empty.
     """
     wired = sorted({t for t in terminal_ids if terminal_location(t) is not None})
     if not wired:
         return {}
     first, last = wired[0], wired[-1]
     data = await read_stable(
-        read, line_settings_address(first), (last - first + 1) * LINE_RECORD_SIZE,
+        read, line_settings_address(first, base), (last - first + 1) * LINE_RECORD_SIZE,
     )
     settings: dict[int, LineSetting] = {}
     for terminal_id in wired:
