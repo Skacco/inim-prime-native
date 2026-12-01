@@ -50,9 +50,9 @@ OPEN_LINE_OHM: Final[int] = 39000
 
 class BalanceType(IntEnum):
     """Prime/STUDIO "Bilanciamento", same order as its list."""
-    NORMALLY_OPEN = 0           # seen on a 5.00 panel; no line state worked out yet
+    NORMALLY_OPEN = 0
     NORMALLY_CLOSED = 1
-    SINGLE = 2                  # not seen on a real panel yet
+    SINGLE = 2                  # Prime/STUDIO "Bilanciato"
     DOUBLE = 3
     DOUBLE_ZONE = 4
     DOUBLE_ZONE_EOL = 5
@@ -207,6 +207,18 @@ def line_states(setting: LineSetting, ohm: int) -> tuple[LineState, LineState | 
         case BalanceType.NORMALLY_CLOSED:
             # the panel reads an open contact and a cut line alike
             return (s if ohm < t2 else LineState.OPEN), None
+        case BalanceType.NORMALLY_OPEN:
+            # Prime/STUDIO: alarm (contact closed) up to the 4th threshold,
+            # rest (contact open) above
+            return (a if ohm < t4 else s), None
+        case BalanceType.SINGLE:
+            # Prime/STUDIO "Bilanciato": short up to the 2nd threshold, rest
+            # between the 2nd and the 3rd, open (contact or cut) above
+            if ohm < t2:
+                return LineState.SHORT, None
+            if ohm < t3:
+                return s, None
+            return LineState.OPEN, None
         case BalanceType.DOUBLE:
             if ohm < t1:
                 return LineState.SHORT, None
@@ -237,7 +249,6 @@ def line_states(setting: LineSetting, ohm: int) -> tuple[LineState, LineState | 
             if ohm < t5:
                 return a, a
             return LineState.CUT, LineState.CUT
-    # NO and single balancing: not seen on a real panel, no guess
     return LineState.UNKNOWN, None
 
 
