@@ -108,9 +108,10 @@ def test_double_zone_eol():
     assert line_states(eol, 45000) == (LineState.CUT, LineState.CUT)
 
 
-def test_types_never_seen_are_not_guessed():
-    assert line_states(_setting(BalanceType.NORMALLY_OPEN), 0) == (LineState.UNKNOWN, None)
-    assert line_states(_setting(BalanceType.SINGLE), 6800) == (LineState.UNKNOWN, None)
+def test_normally_open():
+    no = _setting(BalanceType.NORMALLY_OPEN)
+    assert line_states(no, 0) == (LineState.ALARM, None)          # contact closed
+    assert line_states(no, 450000) == (LineState.STANDBY, None)   # contact open
 
 
 
@@ -226,3 +227,12 @@ def test_panel_resistances_on_firmware_5():
     read, reads = _reader({0x10089EC4: bytes.fromhex("5a015501c8af")})
     ohms = asyncio.run(get_terminal_resistances(read, [0, 1, 2], 0x10089EC4))
     assert ohms == {0: 3460, 1: 3410, 2: 450000}
+
+
+def test_single_balancing():
+    from inim.prime.native.models.line_resistances import LineSetting, line_states
+    # Francesco's shutters: 0.1 / 6.5 / 9.1 / 12.5 / 18 kΩ, a 6K8 at rest
+    setting = LineSetting(13, (100, 6500, 9100, 12500, 18000), BalanceType.SINGLE)
+    assert line_states(setting, 6800) == (LineState.STANDBY, None)
+    assert line_states(setting, 0) == (LineState.SHORT, None)
+    assert line_states(setting, 450000) == (LineState.OPEN, None)
