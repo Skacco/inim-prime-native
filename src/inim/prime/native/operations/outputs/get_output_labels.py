@@ -8,5 +8,8 @@ from inim.prime.native.wire.protocol import Protocol
 async def get_output_labels(
         protocol: Protocol,
         interval: Interval = OUTPUT_TERMINAL_IDS_INTERVAL,
+        address: int | None = None,
 ) -> dict[int, str]:
-    return await get_labels(protocol, interval, Address.OUTPUT_LABELS, - interval.start)
+    return await get_labels(
+        protocol, interval, Address.OUTPUT_LABELS if address is None else address, - interval.start,
+    )

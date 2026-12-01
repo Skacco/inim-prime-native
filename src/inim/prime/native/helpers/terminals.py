@@ -3,7 +3,12 @@ import asyncio
 from inim.prime.native.models.outputs import Output
 from inim.prime.native.models.terminals import Terminal, TerminalStatus, TerminalType
 from inim.prime.native.models.zones import SingleZone, DoubleZone
+from inim.prime.native.operations.outputs.const import (
+    get_output_labels_address,
+    get_output_terminal_ids_interval,
+)
 from inim.prime.native.operations.outputs.get_output_labels import get_output_labels
+from inim.prime.native.operations.terminals.const import TERMINAL_IDS_INTERVAL
 from inim.prime.native.operations.terminals.get_terminal_statuses import get_terminal_statuses
 from inim.prime.native.operations.zones.const import ZONE_1_ID_OFFSET, get_zone_ids_interval
 from inim.prime.native.operations.zones.get_zone_labels import get_zone_labels
@@ -33,6 +38,7 @@ async def initialize_terminals(
         protocol: Protocol,
         pin: str | None = None,
         zone_1_id_offset: int = ZONE_1_ID_OFFSET,
+        firmware: str | None = None,
 ) -> dict[int, Terminal]:
     """
     :param zone_1_id_offset: Offset of the second zone of a double-zone terminal,
@@ -40,12 +46,15 @@ async def initialize_terminals(
     """
     terminals: dict[int, Terminal] = {}
     zone_ids_interval = get_zone_ids_interval(zone_1_id_offset)
+    output_interval = get_output_terminal_ids_interval(firmware)
+    # terminal statuses: up to the dedicated outputs (beyond 1009 on firmware 5)
+    statuses_interval = Interval(0, max(TERMINAL_IDS_INTERVAL.end, output_interval.end))
 
     terminal_statuses, zone_labels, zone_settings, output_labels = await asyncio.gather(
-        get_terminal_statuses(protocol, pin = pin),
+        get_terminal_statuses(protocol, statuses_interval, pin = pin),
         get_zone_labels(protocol, zone_ids_interval),
         get_zone_settings(protocol, zone_ids_interval),
-        get_output_labels(protocol)
+        get_output_labels(protocol, output_interval, get_output_labels_address(firmware))
     )
 
     for terminal_id, terminal_status in terminal_statuses.items():
