@@ -231,8 +231,20 @@ def test_panel_resistances_on_firmware_5():
 
 def test_single_balancing():
     from inim.prime.native.models.line_resistances import LineSetting, line_states
-    # Francesco's shutters: 0.1 / 6.5 / 9.1 / 12.5 / 18 kΩ, a 6K8 at rest
+    # Bilanciato + Zona generica with these thresholds, a 6K8 at rest
     setting = LineSetting(13, (100, 6500, 9100, 12500, 18000), BalanceType.SINGLE)
     assert line_states(setting, 6800) == (LineState.STANDBY, None)
     assert line_states(setting, 0) == (LineState.SHORT, None)
     assert line_states(setting, 450000) == (LineState.OPEN, None)
+
+
+def test_shutter_detector():
+    from inim.prime.native.models.line_resistances import LineSetting, line_states, parse_line_setting
+    # Francesco's TAPP. SALONE record (Bilanciato + Tapparella): 2.05 kΩ is rest
+    setting = parse_line_setting(3, bytes.fromhex("01415b7db4029212120000 00".replace(" ", "")))
+    assert setting.balance == BalanceType.SINGLE and setting.detector_label == "Tapparella"
+    assert line_states(setting, 2050) == (LineState.STANDBY, None)
+    assert line_states(setting, 50) == (LineState.SHORT, None)
+    assert line_states(setting, 450000) == (LineState.TAMPER, None)
+    generic = parse_line_setting(3, bytes.fromhex("10385b7db4021212120000 00".replace(" ", "")))
+    assert generic.detector_label == "Zona generica"
