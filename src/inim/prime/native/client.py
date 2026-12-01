@@ -35,7 +35,7 @@ from inim.prime.native.operations.thermostats.get_thermostats import (
     get_thermostat_labels,
     get_thermostat_temperatures,
 )
-from inim.prime.native.models.line_resistances import LineSetting
+from inim.prime.native.models.line_resistances import LineSetting, line_settings_base
 from inim.prime.native.models.thermostats import Thermostat, thermostat_name
 from inim.prime.native.utils import Interval, make_intervals
 from inim.prime.native.wire.protocol import Protocol
@@ -592,7 +592,9 @@ class Client:
         self._require_initialized()
         if terminal_ids is None:
             terminal_ids = self._zone_terminals.keys()
-        return await get_line_settings(self._read_locked, terminal_ids)
+        return await get_line_settings(
+            self._read_locked, terminal_ids, line_settings_base(self._firmware),
+        )
 
     async def get_terminal_resistances(self, terminal_ids) -> dict[int, int]:
         """{terminal_id: ohm}: one read for the panel, one per expansion."""

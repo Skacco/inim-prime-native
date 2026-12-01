@@ -181,3 +181,38 @@ def test_unknown_layout_gives_nothing(monkeypatch):
     monkeypatch.setattr(gtr, "_sleep", _no_sleep)
     read, _ = _reader({})
     assert asyncio.run(get_line_settings(read, [0, 1, 2])) == {}
+
+
+def test_line_settings_base_by_firmware():
+    from inim.prime.native.models.line_resistances import (
+        LINE_SETTINGS_ADDRESS_FW5,
+        line_settings_base,
+    )
+    assert line_settings_base("4.07") == LINE_SETTINGS_ADDRESS == 0x140704F8
+    assert line_settings_base(None) == LINE_SETTINGS_ADDRESS
+    assert line_settings_base("5.00") == LINE_SETTINGS_ADDRESS_FW5 == 0x14087294
+
+
+def test_firmware_5_records(monkeypatch):
+    """Records read on a Prime 5.00 (terminals 17..24)."""
+    async def _no_sleep(_):
+        return None
+    monkeypatch.setattr(gtr, "_sleep", _no_sleep)
+    from inim.prime.native.models.line_resistances import LINE_SETTINGS_ADDRESS_FW5
+    records = bytes(17 * 12) + bytes.fromhex(
+        "10385b7db4021212120000 00"
+        "10385b7db404000000000003"
+        "10385b7db404000000000003"
+        "10385b7db403121212000000"
+        "10385b7db401000000001001"
+        "10385b7db40100000 01e0201".replace(" ", "")
+        + "10385b7db400121212000000"
+        "10385b7db400121212000004".replace(" ", "")
+    )
+    read, _ = _reader({LINE_SETTINGS_ADDRESS_FW5: records})
+    settings = asyncio.run(get_line_settings(read, range(17, 25), LINE_SETTINGS_ADDRESS_FW5))
+    assert {t: s.balance for t, s in settings.items()} == {
+        17: BalanceType.SINGLE, 18: BalanceType.DOUBLE_ZONE, 19: BalanceType.DOUBLE_ZONE,
+        20: BalanceType.DOUBLE, 21: BalanceType.NORMALLY_CLOSED, 22: BalanceType.NORMALLY_CLOSED,
+        23: BalanceType.NORMALLY_OPEN, 24: BalanceType.NORMALLY_OPEN,
+    }
