@@ -35,7 +35,11 @@ from inim.prime.native.operations.thermostats.get_thermostats import (
     get_thermostat_labels,
     get_thermostat_temperatures,
 )
-from inim.prime.native.models.line_resistances import LineSetting, line_settings_base
+from inim.prime.native.models.line_resistances import (
+    LineSetting,
+    line_settings_base,
+    panel_resistances_address,
+)
 from inim.prime.native.models.thermostats import Thermostat, thermostat_name
 from inim.prime.native.models.radio import RadioDevice, RadioStatus, radio_devices_address
 from inim.prime.native.operations.radio.get_radio import get_radio_devices, get_radio_status
@@ -603,7 +607,9 @@ class Client:
     async def get_terminal_resistances(self, terminal_ids) -> dict[int, int]:
         """{terminal_id: ohm}: one read for the panel, one per expansion."""
         self._require_initialized()
-        return await get_terminal_resistances(self._read_locked, terminal_ids)
+        return await get_terminal_resistances(
+            self._read_locked, terminal_ids, panel_resistances_address(self._firmware),
+        )
 
     ###
     ### Wireless devices (Air2 receivers)

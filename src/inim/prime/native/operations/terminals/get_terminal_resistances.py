@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from inim.prime.native.models.line_resistances import (
     LINE_RECORD_SIZE,
     LINE_SETTINGS_ADDRESS,
+    PANEL_RESISTANCES_ADDRESS,
     LineSetting,
     line_settings_address,
     parse_line_setting,
@@ -77,10 +78,15 @@ async def get_line_settings(
 async def get_terminal_resistances(
         read: MemoryReader,
         terminal_ids: Iterable[int],
+        panel_address: int = PANEL_RESISTANCES_ADDRESS,
 ) -> dict[int, int]:
-    """{terminal_id: ohm} for the given wired terminals (whole devices are read)."""
+    """{terminal_id: ohm} for the given wired terminals (whole devices are read).
+
+    ``panel_address``: where the panel's own terminals are read, per firmware
+    (see panel_resistances_address).
+    """
     wanted = set(terminal_ids)
     ohms: dict[int, int] = {}
-    for expansion, (address, length) in resistance_reads(wanted).items():
+    for expansion, (address, length) in resistance_reads(wanted, panel_address).items():
         ohms.update(parse_resistances(expansion, await read(address, length)))
     return {t: v for t, v in ohms.items() if t in wanted}

@@ -216,3 +216,13 @@ def test_firmware_5_records(monkeypatch):
         20: BalanceType.DOUBLE, 21: BalanceType.NORMALLY_CLOSED, 22: BalanceType.NORMALLY_CLOSED,
         23: BalanceType.NORMALLY_OPEN, 24: BalanceType.NORMALLY_OPEN,
     }
+
+
+def test_panel_resistances_on_firmware_5():
+    from inim.prime.native.models.line_resistances import panel_resistances_address
+    assert panel_resistances_address("4.07") == 0x10089E44
+    assert panel_resistances_address("5.00") == 0x10089EC4
+    # read on a 5.00: T01 3.46 kΩ, T02 3.41 kΩ, T03 open
+    read, reads = _reader({0x10089EC4: bytes.fromhex("5a015501c8af")})
+    ohms = asyncio.run(get_terminal_resistances(read, [0, 1, 2], 0x10089EC4))
+    assert ohms == {0: 3460, 1: 3410, 2: 450000}
