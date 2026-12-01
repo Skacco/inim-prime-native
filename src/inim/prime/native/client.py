@@ -37,6 +37,8 @@ from inim.prime.native.operations.thermostats.get_thermostats import (
 )
 from inim.prime.native.models.line_resistances import LineSetting, line_settings_base
 from inim.prime.native.models.thermostats import Thermostat, thermostat_name
+from inim.prime.native.models.radio import RadioDevice, RadioStatus, radio_devices_address
+from inim.prime.native.operations.radio.get_radio import get_radio_devices, get_radio_status
 from inim.prime.native.utils import Interval, make_intervals
 from inim.prime.native.wire.protocol import Protocol
 from inim.prime.native.wire.transport import Transport
@@ -214,7 +216,9 @@ class Client:
 
             # The id of a double zone's second zone depends on the firmware.
             zone_1_id_offset = get_zone_1_id_offset(firmware)
-            terminals = await initialize_terminals(self._protocol, self._pin, zone_1_id_offset)
+            terminals = await initialize_terminals(
+                self._protocol, self._pin, zone_1_id_offset, firmware,
+            )
 
             zone_to_terminal: dict[int, int] = {}
             zones: dict[int, Zone] = {}
@@ -600,6 +604,22 @@ class Client:
         """{terminal_id: ohm}: one read for the panel, one per expansion."""
         self._require_initialized()
         return await get_terminal_resistances(self._read_locked, terminal_ids)
+
+    ###
+    ### Wireless devices (Air2 receivers)
+    ###
+    async def get_radio_devices(self) -> dict[int, RadioDevice]:
+        """{terminal_id: RadioDevice} for the enrolled wireless zone devices.
+
+        Read once and keep. Empty on firmwares whose table isn't known yet.
+        """
+        self._require_initialized()
+        return await get_radio_devices(self._read_locked, radio_devices_address(self._firmware))
+
+    async def get_radio_status(self, terminal_ids) -> dict[int, RadioStatus]:
+        """{terminal_id: RadioStatus}: wireless field (0..7) and battery (%)."""
+        self._require_initialized()
+        return await get_radio_status(self._read_locked, terminal_ids)
 
     ###
     ### Thermostats (temperature sensors)
