@@ -33,6 +33,10 @@ LINE_SETTINGS_ADDRESS: Final[int] = Address.ZONE_SETTINGS - LINE_RECORD_SIZE * L
 LINE_BALANCE_OFFSET: Final[int] = 5             # after the 5 thresholds
 
 PANEL_RESISTANCES_ADDRESS: Final[int] = 0x10089E44
+# Firmware 5 keeps the panel's own readings 0x80 bytes further on (read on a
+# 5.00: 3.46 / 3.41 kΩ on T01/T02, 0x10089E44 reading zeros there); the
+# expansions are read over the bus at the same addresses.
+PANEL_RESISTANCES_ADDRESS_FW5: Final[int] = 0x10089EC4
 PANEL_TERMINALS: Final[int] = 10
 EXPANSION_RESISTANCES_OFFSET: Final[int] = 0x416
 EXPANSION_TERMINALS: Final[int] = 5
@@ -119,7 +123,17 @@ def expansion_resistances_address(expansion: int) -> int:
     return (0x0200 | expansion) << 32 | EXPANSION_RESISTANCES_OFFSET
 
 
-def resistance_reads(terminal_ids) -> dict[int, tuple[int, int]]:
+def panel_resistances_address(firmware: str | None) -> int:
+    major, _, _ = (firmware or "").strip().partition(".")
+    if major.isdigit() and int(major) >= 5:
+        return PANEL_RESISTANCES_ADDRESS_FW5
+    return PANEL_RESISTANCES_ADDRESS
+
+
+def resistance_reads(
+        terminal_ids,
+        panel_address: int = PANEL_RESISTANCES_ADDRESS,
+) -> dict[int, tuple[int, int]]:
     """One read per device: {expansion: (address, length)} (0 = the panel).
 
     The panel read covers T01 up to the last terminal needed; an expansion
@@ -137,7 +151,7 @@ def resistance_reads(terminal_ids) -> dict[int, tuple[int, int]]:
         else:
             reads[expansion] = (expansion_resistances_address(expansion), EXPANSION_TERMINALS * 2)
     if panel_last > 0:
-        reads[0] = (PANEL_RESISTANCES_ADDRESS, panel_last * 2)
+        reads[0] = (panel_address, panel_last * 2)
     return dict(sorted(reads.items()))
 
 
