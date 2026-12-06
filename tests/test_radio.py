@@ -58,3 +58,47 @@ def test_dedicated_outputs_by_firmware():
     assert (get_output_terminal_ids_interval("5.00").start, get_output_terminal_ids_interval("5.00").end) == (1505, 1509)
     assert get_output_labels_address("4.07") is None
     assert get_output_labels_address("5.00") == 0x14041D30
+
+
+# Prime 60S, firmware 5, one BS200: its devices are in the fourth block (from a
+# user's debug_read_memory at 0x1407099A = 0x1406E384 + 3 x 3250)
+BLOCK_60S = bytes.fromhex(
+    "b0a46c093201001e0000004007000000044291aa0000000000000000000000000000000000000000000000000000000000000000000000000affffffffffffff00"
+    "043148034132ff0000141e0401000101000110355b000010385b0955ffff0000000000000000000000000000000000000000000000000000ff0809ffffffffff01"
+    "f0eba11c3201001e14011e400000000f004291aa00000000000000000000000000000000000000000000000000000000000030313031000005ffffffffffffff02"
+    "f0f50d1c3201001e14011e400000000a024291aa00000000000000000000000000000000000000000000000000000000000030313031000006ffffffffffffff03"
+    "f00f020c3201001e14011e4000000001024291aa00000000000000000000000000000000000000000000000000000000000000000000000007ffffffffffffff04"
+) + b"".join(bytes.fromhex("ff" * 64) + bytes([i]) for i in range(5, 50))
+
+
+def test_device_table_60s():
+    devices = parse_radio_devices(BLOCK_60S)
+    assert {t: (d.serial, d.model) for t, d in devices.items()} == {
+        20: ("B0A46C", "DT200T"),   # 1-Balcone dietro
+        18: ("043148", "MC100"),    # P-BalconeF, two inputs
+        19: ("043148", "MC100"),
+        15: ("F0EBA1", "UT100S"),   # P-Retro
+        16: ("F0F50D", "UT100S"),   # P-FiancoRetro
+        17: ("F00F02", "UT100"),    # P-FiancoDavanti
+    }
+
+
+def test_devices_in_any_block():
+    from inim.prime.native.models.radio import RADIO_DEVICE_BLOCK_SIZE
+    from inim.prime.native.operations.radio.get_radio import get_radio_devices
+    import inim.prime.native.operations.terminals.get_terminal_resistances as gtr
+
+    async def no_sleep(_):
+        return None
+    gtr._sleep = no_sleep
+    empty = b"".join(bytes.fromhex("ff" * 64) + bytes([i]) for i in range(50))
+    reads = []
+
+    async def read(address, length):
+        reads.append(address)
+        block, offset = divmod(address - RADIO_DEVICES_ADDRESS_FW5, RADIO_DEVICE_BLOCK_SIZE)
+        return (BLOCK_60S if block == 3 else empty)[offset:offset + length]
+
+    devices = asyncio.run(get_radio_devices(read, RADIO_DEVICES_ADDRESS_FW5))
+    assert sorted(devices) == [15, 16, 17, 18, 19, 20]
+    assert len(reads) == 30 + 2        # the head of every block, the used one twice whole

@@ -4,11 +4,15 @@ Found on a Prime with firmware 5.00 from two Prime/STUDIO captures (the
 firmware 4 address is derived below)
 ("Ricevitori via radio" and "Monitoraggio radio"):
 
-* the receiver's device table: 50 records of 65 bytes from 0x1406E384, one per
-  enrolled device. Bytes 0..2 are the device serial (as Prime/STUDIO shows it,
-  e.g. F06E23), byte 3 the device type, byte 56 the terminal the device is
-  assigned to, counted from the first expansion terminal (terminal id - 10),
-  and byte 64 the record index. Empty records start with FF FF FF.
+* the receivers' device tables: 30 blocks of 50 records of 65 bytes from
+  0x1406E384, one record per enrolled device. Bytes 0..2 are the device serial
+  (as Prime/STUDIO shows it, e.g. F06E23), byte 3 the device type, bytes 56..58
+  the terminals the device's inputs are assigned to (FF: not used), counted
+  from the first expansion terminal (terminal id - 10), and byte 64 the record
+  index (0..49 in every block). Empty records start with FF FF FF.
+  The receiver's devices are not always in the first block: on a Prime 60S
+  (firmware 5) with a BS200 they are in the fourth one, so every block is read.
+  An MC100 uses bytes 57 and 58 for its two inputs (byte 56 FF).
 * the live values, read like the wired line resistances from the expansion
   the terminal belongs to: the wireless field at offset 0x40D + n (low nibble,
   0..7, Prime/STUDIO shows it as "x/7") and the battery at 0x443 + n (percent),
@@ -34,7 +38,10 @@ RADIO_DEVICES_ADDRESS_FW5: Final[int] = 0x1406E384
 RADIO_DEVICES_ADDRESS_FW4: Final[int] = 0x14057BC4
 RADIO_DEVICE_RECORD_SIZE: Final[int] = 65
 RADIO_DEVICE_RECORDS: Final[int] = 50
+RADIO_DEVICE_BLOCKS: Final[int] = 30
+RADIO_DEVICE_BLOCK_SIZE: Final[int] = RADIO_DEVICE_RECORD_SIZE * RADIO_DEVICE_RECORDS
 RADIO_DEVICE_TERMINAL_OFFSET: Final[int] = 56
+RADIO_DEVICE_TERMINAL_SLOTS: Final[int] = 3
 RADIO_DEVICE_INDEX_OFFSET: Final[int] = 64
 RADIO_FIELD_OFFSET: Final[int] = 0x40D
 RADIO_BATTERY_OFFSET: Final[int] = 0x443
@@ -42,10 +49,12 @@ RADIO_FIELD_MAX: Final[int] = 7
 
 # device type byte -> model, as Prime/STUDIO names them
 RADIO_DEVICE_TYPES: Final[dict[int, str]] = {
+    0x03: "MC100",
     0x09: "DT200T",
     0x0C: "UT100",
     0x0E: "SondaTem",
     0x13: "MC300",
+    0x1C: "UT100S",
 }
 # devices that are not zones (temperature probes): no terminal of their own
 _NOT_ZONES: Final[frozenset[int]] = frozenset({0x0E})
@@ -97,10 +106,14 @@ def parse_radio_devices(data: bytes) -> dict[int, RadioDevice]:
         type_code = record[3]
         if type_code in _NOT_ZONES:
             continue
-        terminal_id = PANEL_TERMINALS + record[RADIO_DEVICE_TERMINAL_OFFSET]
-        if terminal_location(terminal_id) is None:
-            continue
-        devices[terminal_id] = RadioDevice(record[:3].hex().upper(), type_code, terminal_id)
+        slots = record[RADIO_DEVICE_TERMINAL_OFFSET:RADIO_DEVICE_TERMINAL_OFFSET + RADIO_DEVICE_TERMINAL_SLOTS]
+        for slot in slots:
+            if slot == 0xFF:
+                continue
+            terminal_id = PANEL_TERMINALS + slot
+            if terminal_location(terminal_id) is None:
+                continue
+            devices[terminal_id] = RadioDevice(record[:3].hex().upper(), type_code, terminal_id)
     return devices
 
 
