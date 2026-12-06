@@ -14,7 +14,8 @@ firmware 4 address is derived below)
   devices are in block 0 (byte 1 = Espans. 01 T02); on a Prime 60S (firmware 5)
   with two BS200/50 at addresses 005 and 006 they are in block 3, and byte 5
   is Espans. 05 T01, byte 10 Espans. 06 T01 (as Prime/STUDIO lists the zones).
-  Every block is checked. An MC100 uses bytes 57 and 58 for its two inputs
+  The block is the receiver's number less one (Prime/STUDIO's "Monitoraggio
+  radio" shows those devices under "Ricevitore 4"). Every block is checked. An MC100 uses bytes 57 and 58 for its two inputs
   (byte 56 FF).
 * the live values, read like the wired line resistances from the expansion
   the terminal belongs to: the wireless field at offset 0x40D + n (low nibble,
