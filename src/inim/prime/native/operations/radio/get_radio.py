@@ -38,7 +38,7 @@ async def get_radio_devices(read: MemoryReader, address: int | None) -> dict[int
         if all(head[i:i + 3] in (b"\xff\xff\xff", b"\x00\x00\x00")
                for i in range(0, len(head), RADIO_DEVICE_RECORD_SIZE)):
             continue
-        devices.update(parse_radio_devices(await read_stable(read, block_address, RADIO_DEVICE_BLOCK_SIZE)))
+        devices.update(parse_radio_devices(await read_stable(read, block_address, RADIO_DEVICE_BLOCK_SIZE), block))
     return devices
 
 

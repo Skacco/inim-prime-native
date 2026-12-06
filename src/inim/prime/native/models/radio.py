@@ -7,12 +7,15 @@ firmware 4 address is derived below)
 * the receivers' device tables: 30 blocks of 50 records of 65 bytes from
   0x1406E384, one record per enrolled device. Bytes 0..2 are the device serial
   (as Prime/STUDIO shows it, e.g. F06E23), byte 3 the device type, bytes 56..58
-  the terminals the device's inputs are assigned to (FF: not used), counted
-  from the first expansion terminal (terminal id - 10), and byte 64 the record
-  index (0..49 in every block). Empty records start with FF FF FF.
-  The receiver's devices are not always in the first block: on a Prime 60S
-  (firmware 5) with a BS200 they are in the fourth one, so every block is read.
-  An MC100 uses bytes 57 and 58 for its two inputs (byte 56 FF).
+  the terminals the device's inputs are assigned to (FF: not used), and byte 64
+  the record index (0..49 in every block). Empty records start with FF FF FF.
+  The terminal byte counts from the first terminal of the block's own
+  expansion slot: terminal id = 10 + 5 x block + byte. On Giovanni's panel the
+  devices are in block 0 (byte 1 = Espans. 01 T02); on a Prime 60S (firmware 5)
+  with two BS200/50 at addresses 005 and 006 they are in block 3, and byte 5
+  is Espans. 05 T01, byte 10 Espans. 06 T01 (as Prime/STUDIO lists the zones).
+  Every block is checked. An MC100 uses bytes 57 and 58 for its two inputs
+  (byte 56 FF).
 * the live values, read like the wired line resistances from the expansion
   the terminal belongs to: the wireless field at offset 0x40D + n (low nibble,
   0..7, Prime/STUDIO shows it as "x/7") and the battery at 0x443 + n (percent),
@@ -90,8 +93,8 @@ def radio_devices_address(firmware: str | None) -> int | None:
     return None
 
 
-def parse_radio_devices(data: bytes) -> dict[int, RadioDevice]:
-    """{terminal_id: RadioDevice} for the zone devices of a device table.
+def parse_radio_devices(data: bytes, block: int = 0) -> dict[int, RadioDevice]:
+    """{terminal_id: RadioDevice} for the zone devices of one block of the device table.
 
     Records that don't look right (wrong index, terminal out of range) are
     skipped: on an unknown layout the result is empty.
@@ -110,7 +113,7 @@ def parse_radio_devices(data: bytes) -> dict[int, RadioDevice]:
         for slot in slots:
             if slot == 0xFF:
                 continue
-            terminal_id = PANEL_TERMINALS + slot
+            terminal_id = PANEL_TERMINALS + block * EXPANSION_TERMINALS + slot
             if terminal_location(terminal_id) is None:
                 continue
             devices[terminal_id] = RadioDevice(record[:3].hex().upper(), type_code, terminal_id)

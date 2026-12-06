@@ -72,14 +72,16 @@ BLOCK_60S = bytes.fromhex(
 
 
 def test_device_table_60s():
-    devices = parse_radio_devices(BLOCK_60S)
-    assert {t: (d.serial, d.model) for t, d in devices.items()} == {
-        20: ("B0A46C", "DT200T"),   # 1-Balcone dietro
-        18: ("043148", "MC100"),    # P-BalconeF, two inputs
-        19: ("043148", "MC100"),
-        15: ("F0EBA1", "UT100S"),   # P-Retro
-        16: ("F0F50D", "UT100S"),   # P-FiancoRetro
-        17: ("F00F02", "UT100"),    # P-FiancoDavanti
+    from inim.prime.native.models.line_resistances import terminal_location
+    devices = parse_radio_devices(BLOCK_60S, 3)
+    # the terminals as Prime/STUDIO lists the zones
+    assert {terminal_location(t): (d.serial, d.model) for t, d in devices.items()} == {
+        (5, 1): ("F0EBA1", "UT100S"),   # P-Retro
+        (5, 2): ("F0F50D", "UT100S"),   # P-FiancoRetro
+        (5, 3): ("F00F02", "UT100"),    # P-FiancoDavanti
+        (5, 4): ("043148", "MC100"),    # P-Balcone-F
+        (5, 5): ("043148", "MC100"),    # P-Balcone-F-MSK (its second input)
+        (6, 1): ("B0A46C", "DT200T"),   # 1-Balcone dietro
     }
 
 
@@ -100,5 +102,5 @@ def test_devices_in_any_block():
         return (BLOCK_60S if block == 3 else empty)[offset:offset + length]
 
     devices = asyncio.run(get_radio_devices(read, RADIO_DEVICES_ADDRESS_FW5))
-    assert sorted(devices) == [15, 16, 17, 18, 19, 20]
+    assert sorted(devices) == [30, 31, 32, 33, 34, 35]
     assert len(reads) == 30 + 2        # the head of every block, the used one twice whole
