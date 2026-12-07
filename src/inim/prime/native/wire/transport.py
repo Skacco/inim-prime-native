@@ -304,7 +304,8 @@ class Transport:
             # Some PrimeLAN boards (firmware 4.00) put a shorter length in the
             # outer header than the inner frame they send: read the rest the
             # inner header declares and fix the outer length to match.
-            if isinstance(header, OuterHeader) and len(inner_body) >= InnerHeader.Layout.size:
+            if (isinstance(header, OuterHeader) and len(inner_body) >= InnerHeader.Layout.size
+                    and inner_body[InnerHeader.Layout.magic] in InnerHeader.VALID_MAGICS):
                 declared = decode_int(inner_body[InnerHeader.Layout.inner_frame_length], Encoding.UINT32_LE)
                 missing = declared - len(inner_body)
                 if 0 < missing <= self.MAX_INNER_FRAME_EXTRA:

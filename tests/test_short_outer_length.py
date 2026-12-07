@@ -35,3 +35,10 @@ def test_outer_length_shorter_than_inner_frame_reads_the_rest():
 def test_consistent_frame_unchanged():
     good = _response()
     assert _receive(good) == good
+
+
+def test_no_extra_read_when_the_inner_header_is_not_valid():
+    raw = bytearray(_response(-16))
+    raw[12:14] = b"\x00\x00"  # break the inner magic (outer header is 12 bytes)
+    got = _receive(bytes(raw))
+    assert len(got) == len(raw) - 16
