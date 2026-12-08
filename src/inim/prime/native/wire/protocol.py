@@ -160,7 +160,8 @@ class Protocol:
             response_payload_data_length: int | None = None,
     ) -> bytes:
 
-        response_payload_length = response_payload_data_length - CommandResponsePayload.Layout.header_size if response_payload_data_length else None
+        # the whole response payload: its header in front of the data (a PrimeLAN board sends only this many bytes)
+        response_payload_length = response_payload_data_length + CommandResponsePayload.Layout.data.start if response_payload_data_length else None
 
         payload = CommandRequestPayload.assemble(
             operation = operation,
@@ -183,7 +184,7 @@ class Protocol:
             response_payload_data_length: int | None = None,
     ) -> bytes:
 
-        response_payload_length = response_payload_data_length - CommandWithPinResponsePayload.Layout.header_size if response_payload_data_length else None
+        response_payload_length = response_payload_data_length + CommandWithPinResponsePayload.Layout.data.start if response_payload_data_length else None
 
         payload = CommandWithPinRequestPayload.assemble(
             operation = operation,

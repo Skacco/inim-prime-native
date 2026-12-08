@@ -5,9 +5,7 @@ import logging
 import socket
 from typing import Self, ClassVar
 
-from .header import Header, InnerHeader, OuterHeader
-from ..const import Encoding
-from ..utils import decode_int
+from .header import Header
 
 
 class Transport:
@@ -16,7 +14,6 @@ class Transport:
     DEFAULT_RECEIVE_TIMEOUT: ClassVar[float] = 20.0  # 20 seconds
     RECONNECT_DELAY: ClassVar[float] = 0.02  # 20 ms
     MIN_EXCHANGE_INTERVAL: ClassVar[float] = 0.005  # 5 ms
-    MAX_INNER_FRAME_EXTRA: ClassVar[int] = 4096  # bytes read past a short outer length
 
     ###
     __slots__ = (
@@ -300,25 +297,6 @@ class Transport:
                 self._reader.readexactly(header.inner_body_length),
                 timeout = self._receive_timeout,
             )
-
-            # Some PrimeLAN boards (firmware 4.00) put a shorter length in the
-            # outer header than the inner frame they send: read the rest the
-            # inner header declares and fix the outer length to match.
-            if (isinstance(header, OuterHeader) and len(inner_body) >= InnerHeader.Layout.size
-                    and inner_body[InnerHeader.Layout.magic] in InnerHeader.VALID_MAGICS):
-                declared = decode_int(inner_body[InnerHeader.Layout.inner_frame_length], Encoding.UINT32_LE)
-                missing = declared - len(inner_body)
-                if 0 < missing <= self.MAX_INNER_FRAME_EXTRA:
-                    if self._logger:
-                        self._logger.debug(
-                            "TRANSPORT -> Outer header says %d bytes, inner frame %d: reading %d more.",
-                            len(inner_body), declared, missing,
-                        )
-                    inner_body += await asyncio.wait_for(
-                        self._reader.readexactly(missing),
-                        timeout = self._receive_timeout,
-                    )
-                    header.inner_frame_length_int = declared
 
         except asyncio.IncompleteReadError as exc:
             if self._logger:
