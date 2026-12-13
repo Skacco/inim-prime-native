@@ -47,6 +47,13 @@ The goal is to provide a Home Assistant integration that communicates with Inim 
 - Outputs, including those on expansion and virtual terminals: state and control
 - Firmware 4.x and 5.x panels
 
+**Decoding modules** (pure functions, no I/O: addresses, payloads and parsers)
+
+- `peripherals` — bus peripherals as Prime/STUDIO's "Periferiche" page shows them: keypads, expansions, readers, sirens, Nexus (signal, credit, network), home automation modules, temperature probes and isolators; firmware, supply voltage and state, firmware 4.x and 5.x
+- `extras` — scenarios (active, programmed, activation), system status (faults, supply voltage) and the event log
+- `timers` — the timer table: programmed times per day, astronomical offsets and exceptions (read and write payloads)
+- `users` — the user table, with the outputs each user may command (firmware 4.x and 5.x)
+
 **Client** (`inim/prime/native/client.py`)
 
 - A single `Client` class that handles the connection, reads the panel configuration once (`initialize()`) and keeps partitions, zones and outputs up to date (`update_status()`)
@@ -62,7 +69,6 @@ The goal is to provide a Home Assistant integration that communicates with Inim 
 
 ## What Is Not Yet Implemented
 
-- Event log reading
 - Complete handling of the command response envelope
 
 ---

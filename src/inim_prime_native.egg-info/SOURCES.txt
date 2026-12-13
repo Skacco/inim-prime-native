@@ -4,6 +4,10 @@ pyproject.toml
 src/inim/prime/native/__init__.py
 src/inim/prime/native/client.py
 src/inim/prime/native/const.py
+src/inim/prime/native/extras.py
+src/inim/prime/native/peripherals.py
+src/inim/prime/native/timers.py
+src/inim/prime/native/users.py
 src/inim/prime/native/utils.py
 src/inim/prime/native/helpers/__init__.py
 src/inim/prime/native/helpers/partitions.py
@@ -59,6 +63,8 @@ src/inim_prime_native.egg-info/SOURCES.txt
 src/inim_prime_native.egg-info/dependency_links.txt
 src/inim_prime_native.egg-info/requires.txt
 src/inim_prime_native.egg-info/top_level.txt
+tests/test_double_zone.py
 tests/test_line_resistances.py
 tests/test_radio.py
+tests/test_response_length.py
 tests/test_thermostats.py
