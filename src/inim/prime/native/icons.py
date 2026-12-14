@@ -12,6 +12,14 @@ address table (0x14030000). Each icon is 20 x 16 pixels:
 
 A set bit is a lit (dark) pixel. The icons are the panel's own pictures:
 read them from the panel, don't ship them.
+
+Who uses an icon (icon indexes are 0-based there: 0 = icon 1):
+
+    scenarios       the scenario table (address table entry 76): 19-byte
+                    records, the icon at +16
+    outputs         two tables of one byte per output id (entries 88 and
+                    189): the icon shown when the output is on and when it is
+                    off; 0xFF = none
 """
 from __future__ import annotations
 
@@ -90,3 +98,56 @@ def icon_to_text(icon: Icon, lit: str = "#", unlit: str = ".") -> list[str]:
 def icon_from_text(rows: Sequence[str], lit: str = "#") -> Icon:
     """The reverse of icon_to_text: any character but ``lit`` is unlit."""
     return tuple(tuple(c == lit for c in row) for row in rows)
+
+
+# --- who uses each icon ------------------------------------------------------
+
+SCENARIO_TABLE_ENTRY: Final[int] = 76
+SCENARIO_RECORD_SIZE: Final[int] = 19
+SCENARIO_ICON_OFFSET: Final[int] = 16
+OUTPUT_ICON_ON_ENTRY: Final[int] = 88
+OUTPUT_ICON_OFF_ENTRY: Final[int] = 189
+NO_ICON: Final[int] = 0xFF
+
+
+def table_address(address_table: bytes, entry: int) -> int | None:
+    """Address in entry ``entry`` of the panel's address table."""
+    offset = 0x10 + 4 * entry
+    if len(address_table) < offset + 4:
+        return None
+    address = int.from_bytes(address_table[offset:offset + 4], "little")
+    return address if address not in (0, 0xFFFFFFFF) else None
+
+
+def icon_users_address_table_length() -> int:
+    return 0x10 + 4 * (max(SCENARIO_TABLE_ENTRY, OUTPUT_ICON_ON_ENTRY, OUTPUT_ICON_OFF_ENTRY) + 1)
+
+
+def scenario_icons(raw: bytes, scenario_ids) -> dict[int, int]:
+    """{scenario id (1-based): icon number} from the scenario table."""
+    icons: dict[int, int] = {}
+    for sid in scenario_ids:
+        offset = (sid - 1) * SCENARIO_RECORD_SIZE + SCENARIO_ICON_OFFSET
+        if 0 < sid and offset < len(raw) and raw[offset] < ICON_COUNT:
+            icons[sid] = raw[offset] + 1
+    return icons
+
+
+def output_icons(on: bytes, off: bytes, output_ids) -> dict[int, tuple[int | None, int | None]]:
+    """{output id: (icon when on, icon when off)}, None where there is none."""
+    def icon(table: bytes, i: int) -> int | None:
+        return table[i] + 1 if i < len(table) and table[i] < ICON_COUNT else None
+    return {oid: (icon(on, oid), icon(off, oid)) for oid in output_ids}
+
+
+def icon_users(scenarios: dict[int, int], outputs: dict[int, tuple[int | None, int | None]]) -> dict[int, list[tuple[str, int]]]:
+    """{icon number: [("scenario", id) | ("output_on", id) | ("output_off", id), ...]}."""
+    users: dict[int, list[tuple[str, int]]] = {}
+    for sid, n in sorted(scenarios.items()):
+        users.setdefault(n, []).append(("scenario", sid))
+    for oid, (on, off) in sorted(outputs.items()):
+        if on is not None:
+            users.setdefault(on, []).append(("output_on", oid))
+        if off is not None:
+            users.setdefault(off, []).append(("output_off", oid))
+    return users

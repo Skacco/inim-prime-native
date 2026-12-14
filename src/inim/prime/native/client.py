@@ -758,6 +758,27 @@ class Client:
         raw = await self._read_locked(base, icon_table.ICON_COUNT * icon_table.ICON_SIZE)
         return icon_table.parse_icons(raw)
 
+    async def get_icon_users(self, scenario_ids, output_ids) -> dict[int, list[tuple[str, int]]]:
+        """{icon number: [("scenario", id) | ("output_on", id) | ("output_off", id)]}:
+        which scenarios and outputs show each icon on the keypads."""
+        table = await self._read_locked(climate.ADDRESS_TABLE, icon_table.icon_users_address_table_length())
+        scenarios: dict[int, int] = {}
+        scenario_ids = sorted(scenario_ids)
+        base = icon_table.table_address(table, icon_table.SCENARIO_TABLE_ENTRY)
+        if base is not None and scenario_ids:
+            raw = await self._read_locked(base, scenario_ids[-1] * icon_table.SCENARIO_RECORD_SIZE)
+            scenarios = icon_table.scenario_icons(raw, scenario_ids)
+        outputs: dict = {}
+        output_ids = sorted(output_ids)
+        on_base = icon_table.table_address(table, icon_table.OUTPUT_ICON_ON_ENTRY)
+        off_base = icon_table.table_address(table, icon_table.OUTPUT_ICON_OFF_ENTRY)
+        if on_base is not None and off_base is not None and output_ids:
+            length = output_ids[-1] + 1
+            outputs = icon_table.output_icons(
+                await self._read_locked(on_base, length), await self._read_locked(off_base, length), output_ids,
+            )
+        return icon_table.icon_users(scenarios, outputs)
+
     async def set_icon(self, number: int, pixels) -> icon_table.Icon:
         """Draw icon ``number`` (1..80): 16 rows of 20 pixels (truthy = lit).
         Returns the icon read back."""

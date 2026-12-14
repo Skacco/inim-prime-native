@@ -60,3 +60,14 @@ def test_client_icons():
         assert icon[0] == (True,) * 20 and not any(icon[1])
         assert (await client.get_icons())[5] == icon
     asyncio.run(run())
+
+
+def test_icon_users():
+    rec = lambda icon: bytes(16) + bytes([icon, 0x20, 0])
+    raw = rec(0x24) + rec(0x00) + rec(0x27)
+    assert icons.scenario_icons(raw, [1, 2, 3]) == {1: 37, 2: 1, 3: 40}
+    on = bytes([4] * 7 + [42] + [4] * 3)
+    off = bytes([5] * 7 + [41] + [0xFF] * 3)
+    assert icons.output_icons(on, off, [7, 10]) == {7: (43, 42), 10: (5, None)}
+    users = icons.icon_users({1: 37}, {7: (43, 42), 10: (5, None)})
+    assert users == {37: [("scenario", 1)], 43: [("output_on", 7)], 42: [("output_off", 7)], 5: [("output_on", 10)]}
