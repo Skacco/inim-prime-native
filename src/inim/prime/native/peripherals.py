@@ -213,3 +213,73 @@ def as_dict(p: Peripheral) -> dict:
     if p.extra:
         out.update(p.extra)
     return out
+
+
+# Home automation modules: one 20-byte record each (Prime/STUDIO's module
+# page, firmware 4.07): up time, down time, extra up/down time and a fourth
+# time (not shown), all u32 in ms; then u16 4, the function and its mode.
+DOMOTIC_CONFIG_ADDRESS = {"4": 0x140F6788}
+DOMOTIC_CONFIG_LENGTH = 20
+DOMOTIC_FUNCTIONS = {0: "generic", 1: "light", 3: "shutter"}
+# (function, mode) -> Prime/STUDIO's "Tipologia di funzionamento"
+DOMOTIC_MODES = {
+    ("shutter", 0): "smart_shutter",       # Modulo tapparella 'Smart'
+    ("light", 1): "light_1_button_1_relay",
+    ("light", 2): "light_2_buttons_2_relays",
+}
+
+
+def parse_domotic_config(raw: bytes) -> dict | None:
+    """Function, mode and (shutters) times of one module; None if unknown."""
+    if len(raw) < DOMOTIC_CONFIG_LENGTH:
+        return None
+    function = DOMOTIC_FUNCTIONS.get(raw[18])
+    if function is None:
+        return None
+    out: dict = {"function": function}
+    mode = DOMOTIC_MODES.get((function, raw[19]))
+    if mode:
+        out["mode"] = mode
+    if function == "shutter":
+        up, down, extra = (int.from_bytes(raw[i:i + 4], "little") for i in (0, 4, 8))
+        out.update(up_time = up, down_time = down, extra_time = extra)
+    return out
+
+
+# SMS commands: kept by the Nexus, 24 records of 38 bytes (Prime/STUDIO's
+# "Comandi da SMS"): 16 characters of text, then the macro and its u16
+# parameter; the rest (a second macro, the confirmation) is not decoded.
+# The fixed commands (CONNECT, STATUS...) are not in the table.
+SMS_COMMANDS_OFFSET = 0x80008000
+SMS_COMMAND_LENGTH = 38
+SMS_COMMAND_COUNT = 24
+SMS_ACTIONS = {1: "scenario", 2: "stop_alarms", 3: "clear_calls", 5: "output"}
+
+
+def sms_commands_address(nexus_index: int) -> int:
+    return info_address(0x06, nexus_index) - PERIPHERAL_INFO_OFFSET + SMS_COMMANDS_OFFSET
+
+
+def parse_sms_commands(raw: bytes) -> list[dict]:
+    """The programmed SMS commands: index (1-based), text, action and target.
+
+    target: the scenario id for "scenario", the output id (0-based, as the
+    rest of the library) for "output".
+    """
+    out: list[dict] = []
+    for i in range(min(SMS_COMMAND_COUNT, len(raw) // SMS_COMMAND_LENGTH)):
+        rec = raw[i * SMS_COMMAND_LENGTH:(i + 1) * SMS_COMMAND_LENGTH]
+        text = _ascii(rec[:16])
+        if not text or rec[16] == 0xFF:
+            continue
+        action = SMS_ACTIONS.get(rec[16], "other")
+        param = int.from_bytes(rec[17:19], "little")
+        cmd: dict = {"index": i + 1, "text": text, "action": action}
+        if action == "scenario":
+            cmd["target"] = param
+        elif action == "output":
+            cmd["target"] = param - 1
+        elif action == "other":
+            cmd["code"] = rec[16]
+        out.append(cmd)
+    return out
