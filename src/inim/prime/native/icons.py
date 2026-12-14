@@ -20,6 +20,8 @@ Who uses an icon (icon indexes are 0-based there: 0 = icon 1):
     outputs         two tables of one byte per output id (entries 88 and
                     189): the icon shown when the output is on and when it is
                     off; 0xFF = none
+    shortcuts       the keypads' 38 shortcuts (macros): one byte each, the
+                    icon (entry 60; Prime/STUDIO's "associazione macro icona")
 """
 from __future__ import annotations
 
@@ -108,6 +110,8 @@ SCENARIO_ICON_OFFSET: Final[int] = 16
 OUTPUT_ICON_ON_ENTRY: Final[int] = 88
 OUTPUT_ICON_OFF_ENTRY: Final[int] = 189
 NO_ICON: Final[int] = 0xFF
+SHORTCUT_TABLE_ENTRY: Final[int] = 60
+SHORTCUT_COUNT: Final[int] = 38
 
 
 def table_address(address_table: bytes, entry: int) -> int | None:
@@ -120,7 +124,7 @@ def table_address(address_table: bytes, entry: int) -> int | None:
 
 
 def icon_users_address_table_length() -> int:
-    return 0x10 + 4 * (max(SCENARIO_TABLE_ENTRY, OUTPUT_ICON_ON_ENTRY, OUTPUT_ICON_OFF_ENTRY) + 1)
+    return 0x10 + 4 * (max(SCENARIO_TABLE_ENTRY, OUTPUT_ICON_ON_ENTRY, OUTPUT_ICON_OFF_ENTRY, SHORTCUT_TABLE_ENTRY) + 1)
 
 
 def scenario_icons(raw: bytes, scenario_ids) -> dict[int, int]:
@@ -133,6 +137,11 @@ def scenario_icons(raw: bytes, scenario_ids) -> dict[int, int]:
     return icons
 
 
+def shortcut_icons(raw: bytes) -> dict[int, int]:
+    """{shortcut (1..38): icon number} from the shortcut icon table."""
+    return {n + 1: b + 1 for n, b in enumerate(raw[:SHORTCUT_COUNT]) if b < ICON_COUNT}
+
+
 def output_icons(on: bytes, off: bytes, output_ids) -> dict[int, tuple[int | None, int | None]]:
     """{output id: (icon when on, icon when off)}, None where there is none."""
     def icon(table: bytes, i: int) -> int | None:
@@ -140,9 +149,16 @@ def output_icons(on: bytes, off: bytes, output_ids) -> dict[int, tuple[int | Non
     return {oid: (icon(on, oid), icon(off, oid)) for oid in output_ids}
 
 
-def icon_users(scenarios: dict[int, int], outputs: dict[int, tuple[int | None, int | None]]) -> dict[int, list[tuple[str, int]]]:
-    """{icon number: [("scenario", id) | ("output_on", id) | ("output_off", id), ...]}."""
+def icon_users(
+        scenarios: dict[int, int],
+        outputs: dict[int, tuple[int | None, int | None]],
+        shortcuts: dict[int, int] | None = None,
+) -> dict[int, list[tuple[str, int]]]:
+    """{icon number: [("scenario", id) | ("output_on", id) | ("output_off", id)
+    | ("shortcut", n), ...]}."""
     users: dict[int, list[tuple[str, int]]] = {}
+    for n, icon in sorted((shortcuts or {}).items()):
+        users.setdefault(icon, []).append(("shortcut", n))
     for sid, n in sorted(scenarios.items()):
         users.setdefault(n, []).append(("scenario", sid))
     for oid, (on, off) in sorted(outputs.items()):

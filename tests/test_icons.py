@@ -71,3 +71,13 @@ def test_icon_users():
     assert icons.output_icons(on, off, [7, 10]) == {7: (43, 42), 10: (5, None)}
     users = icons.icon_users({1: 37}, {7: (43, 42), 10: (5, None)})
     assert users == {37: [("scenario", 1)], 43: [("output_on", 7)], 42: [("output_off", 7)], 5: [("output_on", 10)]}
+
+
+def test_shortcut_icons():
+    # a 5.00 PR060's table (Prime/STUDIO "associazione macro icona"): 38 bytes
+    raw = bytes(range(15)) + bytes([0x30]) + bytes(range(16, 36)) + bytes([0x2F, 0x31])
+    icons_by_shortcut = icons.shortcut_icons(raw)
+    assert len(icons_by_shortcut) == 38 and icons_by_shortcut[1] == 1 and icons_by_shortcut[16] == 49
+    assert icons_by_shortcut[37] == 48 and icons_by_shortcut[38] == 50
+    users = icons.icon_users({}, {}, {16: 49})
+    assert users == {49: [("shortcut", 16)]}

@@ -63,8 +63,10 @@ src/inim_prime_native.egg-info/SOURCES.txt
 src/inim_prime_native.egg-info/dependency_links.txt
 src/inim_prime_native.egg-info/requires.txt
 src/inim_prime_native.egg-info/top_level.txt
+tests/test_domotic_sms.py
 tests/test_double_zone.py
 tests/test_line_resistances.py
+tests/test_peripherals_timers.py
 tests/test_radio.py
 tests/test_response_length.py
 tests/test_thermostats.py

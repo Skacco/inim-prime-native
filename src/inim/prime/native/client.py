@@ -759,8 +759,9 @@ class Client:
         return icon_table.parse_icons(raw)
 
     async def get_icon_users(self, scenario_ids, output_ids) -> dict[int, list[tuple[str, int]]]:
-        """{icon number: [("scenario", id) | ("output_on", id) | ("output_off", id)]}:
-        which scenarios and outputs show each icon on the keypads."""
+        """{icon number: [("scenario", id) | ("output_on", id) | ("output_off", id)
+        | ("shortcut", n)]}: which scenarios, outputs and keypad shortcuts show
+        each icon."""
         table = await self._read_locked(climate.ADDRESS_TABLE, icon_table.icon_users_address_table_length())
         scenarios: dict[int, int] = {}
         scenario_ids = sorted(scenario_ids)
@@ -777,7 +778,11 @@ class Client:
             outputs = icon_table.output_icons(
                 await self._read_locked(on_base, length), await self._read_locked(off_base, length), output_ids,
             )
-        return icon_table.icon_users(scenarios, outputs)
+        shortcuts: dict[int, int] = {}
+        shortcut_base = icon_table.table_address(table, icon_table.SHORTCUT_TABLE_ENTRY)
+        if shortcut_base is not None:
+            shortcuts = icon_table.shortcut_icons(await self._read_locked(shortcut_base, icon_table.SHORTCUT_COUNT))
+        return icon_table.icon_users(scenarios, outputs, shortcuts)
 
     async def set_icon(self, number: int, pixels) -> icon_table.Icon:
         """Draw icon ``number`` (1..80): 16 rows of 20 pixels (truthy = lit).
