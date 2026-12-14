@@ -1,0 +1,62 @@
+import asyncio
+
+import pytest
+
+from inim.prime.native import climate, icons
+
+
+def test_round_trip_and_layout():
+    rows = ["." * 20 for _ in range(16)]
+    rows[0] = "#" + "." * 19        # top-left pixel
+    rows[15] = "." * 19 + "#"       # bottom-right pixel
+    rows[8] = "##" + "." * 18       # first row of the second page
+    icon = icons.icon_from_text(rows)
+    raw = icons.encode_icon(icon)
+    assert len(raw) == 42 and raw[:2] == b"\x10\x14"
+    assert raw[2] == 0x01            # column 0, page 0, bit 0
+    assert raw[22] == 0x01 and raw[23] == 0x01   # columns 0 and 1, page 1, bit 0 (row 8)
+    assert raw[41] == 0x80           # column 19, page 1, bit 7 (row 15)
+    assert icons.parse_icon(raw) == icon
+    assert icons.icon_to_text(icons.parse_icon(raw)) == rows
+    assert icons.parse_icon(b"\xff" * 42) is None
+    with pytest.raises(ValueError):
+        icons.encode_icon([[0] * 20] * 15)
+
+
+def test_table_address():
+    table = bytearray(icons.icon_address_table_length())
+    table[0x10 + 4 * 43:] = (0x14030000).to_bytes(4, "little")
+    assert icons.icon_table_address(bytes(table)) == 0x14030000
+    assert icons.icon_address(0x14030000, 2) == 0x1403002A
+    with pytest.raises(ValueError):
+        icons.icon_address(0x14030000, 81)
+
+
+def test_client_icons():
+    from inim.prime.native.client import Client
+    memory = {}
+    for i, b in enumerate((0x14030000).to_bytes(4, "little")):
+        memory[climate.ADDRESS_TABLE + 0x10 + 4 * 43 + i] = b
+    blank = icons.encode_icon([[0] * 20] * 16)
+    for n in range(80):
+        for i, b in enumerate(blank):
+            memory[0x14030000 + n * 42 + i] = b
+
+    class P:
+        async def read_memory(self, address, length):
+            return bytes(memory.get(address + i, 0xFF) for i in range(length))
+
+        async def write_memory(self, address, data):
+            for i, b in enumerate(data):
+                memory[address + i] = b
+
+    client = Client("127.0.0.1", "pw", use_outer_frame = False)
+    client._protocol = P()
+
+    async def run():
+        assert len(await client.get_icons()) == 80
+        drawn = [[1] * 20] + [[0] * 20] * 15
+        icon = await client.set_icon(5, drawn)
+        assert icon[0] == (True,) * 20 and not any(icon[1])
+        assert (await client.get_icons())[5] == icon
+    asyncio.run(run())

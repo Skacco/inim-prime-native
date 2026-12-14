@@ -42,6 +42,7 @@ class CommandOperation(IntEnum):
     TEST_20 = 20
     TEST_21 = 21
     GET_PANEL_INFO = 23
+    ACTIVATE_MULTIPLE_OUTPUTS = 65
 
 
 class Address(IntEnum):

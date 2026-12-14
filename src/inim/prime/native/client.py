@@ -5,7 +5,8 @@ import logging
 from types import MappingProxyType
 from typing import Self
 
-from inim.prime.native.const import Panel
+from inim.prime.native import climate, icons as icon_table
+from inim.prime.native.const import CommandOperation, Panel
 from inim.prime.native.helpers.partitions import (
     get_zone_ids_by_partition,
     initialize_partitions,
@@ -101,6 +102,8 @@ class Client:
         "_firmware",
         "_model",
         "_initialized",
+        "_thermostat_table_address",
+        "_icon_table_address",
     )
 
     ###
@@ -147,6 +150,8 @@ class Client:
         self._pin = pin
         self._logger = logger
         self._lock = asyncio.Lock()
+        self._thermostat_table_address: int | None = None
+        self._icon_table_address: int | None = None
 
         self._terminals: dict[int, Terminal] = {}
         self._terminal_intervals: list[Interval] = []
@@ -650,6 +655,120 @@ class Client:
             index: Thermostat(index, thermostat_name(index, keypad, sensor), temperature)
             for index, temperature in temperatures.items()
         }
+
+    ###
+    ### Thermostat programming (mode, season, set points, programs)
+    ###
+    async def _thermostat_table(self) -> int:
+        if self._thermostat_table_address is None:
+            table = await self._read_locked(climate.ADDRESS_TABLE, climate.ADDRESS_TABLE_LENGTH)
+            address = climate.thermostat_table_address(table)
+            if address is None:
+                raise ValueError("The thermostat table is not in this panel's address table")
+            self._thermostat_table_address = address
+        return self._thermostat_table_address
+
+    async def get_thermostat_programs(self, indexes=None) -> dict[int, climate.ThermostatProgram]:
+        """{index: ThermostatProgram}: mode, season, manual set point and the
+        daily/weekly programs, for ``indexes`` (default every thermostat with
+        a temperature; pass get_thermostats().keys() to skip that read)."""
+        if indexes is None:
+            async with self._lock:
+                indexes = list(await get_thermostat_temperatures(self._protocol))
+        indexes = sorted(indexes)
+        if not indexes:
+            return {}
+        base = await self._thermostat_table()
+        programs: dict[int, climate.ThermostatProgram] = {}
+        for index in indexes:
+            # one record each: the thermostats are usually few and far apart
+            raw = await self._read_locked(
+                climate.thermostat_record_address(base, index), climate.THERMOSTAT_RECORD_SIZE,
+            )
+            program = climate.parse_thermostat_program(index, raw)
+            if program is not None:
+                programs[index] = program
+        return programs
+
+    async def _write_thermostat(self, index: int, write: tuple[int, bytes]) -> climate.ThermostatProgram:
+        offset, data = write
+        base = await self._thermostat_table()
+        record = climate.thermostat_record_address(base, index)
+        async with self._lock:
+            await self._protocol.write_memory(record + offset, data)
+        raw = await self._read_locked(record, climate.THERMOSTAT_RECORD_SIZE)
+        program = climate.parse_thermostat_program(index, raw)
+        if program is None or raw[offset:offset + len(data)] != data:
+            raise ConnectionError(f"Thermostat {index}: the write did not stick")
+        return program
+
+    async def set_thermostat_mode(self, index: int, mode: str) -> climate.ThermostatProgram:
+        """off, manual, daily, weekly or antifreeze; returns the record read back."""
+        return await self._write_thermostat(index, climate.mode_write(mode))
+
+    async def set_thermostat_season(self, index: int, season: str) -> climate.ThermostatProgram:
+        """winter (heating) or summer (cooling)."""
+        return await self._write_thermostat(index, climate.season_write(season))
+
+    async def set_thermostat_manual(self, index: int, celsius: float) -> climate.ThermostatProgram:
+        """The manual set point, 10.0..35.5 °C."""
+        return await self._write_thermostat(index, climate.manual_write(celsius))
+
+    async def set_thermostat_daily(self, index: int, set_points) -> climate.ThermostatProgram:
+        """The daily program: 24 set points, one per hour from 00:00."""
+        return await self._write_thermostat(index, climate.daily_write(set_points))
+
+    async def set_thermostat_weekly_day(self, index: int, day: int, set_points) -> climate.ThermostatProgram:
+        """One day (0 = Monday) of the weekly program: 24 set points."""
+        return await self._write_thermostat(index, climate.weekly_write(day, set_points))
+
+    ###
+    ### Shutters ("Modulo tapparella Smart")
+    ###
+    async def set_shutter_positions(self, moves) -> None:
+        """Move shutter modules: ``moves`` is a list of (module, position),
+        position 0 (closed), 25, 50, 75 or 100 (open). One command for all,
+        with the user code, as the Inim app does."""
+        data = climate.blind_command_data(moves)
+        async with self._lock:
+            await self._protocol.execute_command_with_pin(
+                CommandOperation.ACTIVATE_MULTIPLE_OUTPUTS, data, self._pin,
+                response_payload_data_length = climate.MULTIPLE_OUTPUTS_ANSWER_LENGTH,
+            )
+
+    async def set_shutter_position(self, module: int, position: int) -> None:
+        """Move one shutter module to 0, 25, 50, 75 or 100."""
+        await self.set_shutter_positions([(module, position)])
+
+    ###
+    ### Icons (the keypads' pictures, 80 of 20 x 16 pixels)
+    ###
+    async def _icon_table(self) -> int:
+        if self._icon_table_address is None:
+            table = await self._read_locked(climate.ADDRESS_TABLE, icon_table.icon_address_table_length())
+            address = icon_table.icon_table_address(table)
+            if address is None:
+                raise ValueError("The icon table is not in this panel's address table")
+            self._icon_table_address = address
+        return self._icon_table_address
+
+    async def get_icons(self) -> dict[int, icon_table.Icon]:
+        """{number (1..80): pixels}, rows of booleans (True = lit)."""
+        base = await self._icon_table()
+        raw = await self._read_locked(base, icon_table.ICON_COUNT * icon_table.ICON_SIZE)
+        return icon_table.parse_icons(raw)
+
+    async def set_icon(self, number: int, pixels) -> icon_table.Icon:
+        """Draw icon ``number`` (1..80): 16 rows of 20 pixels (truthy = lit).
+        Returns the icon read back."""
+        data = icon_table.encode_icon(pixels)
+        address = icon_table.icon_address(await self._icon_table(), number)
+        async with self._lock:
+            await self._protocol.write_memory(address, data)
+        raw = await self._read_locked(address, icon_table.ICON_SIZE)
+        if raw != data:
+            raise ConnectionError(f"Icon {number}: the write did not stick")
+        return icon_table.parse_icon(raw)
 
     def __repr__(self) -> str:
         return (

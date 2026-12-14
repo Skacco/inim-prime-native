@@ -13,6 +13,8 @@ from .transport import Transport
 
 class Protocol:
     READ_REQUEST_MAX_CHUNK_SIZE: Final[int] = 1024
+    # Prime/STUDIO writes configuration in blocks of up to 400 bytes
+    WRITE_MAX_SIZE: Final[int] = 400
 
     __slots__ = (
         "_logger",
@@ -263,6 +265,36 @@ class Protocol:
 
         # Validate the response payload, strip checksum, and returns read bytes
         return ReadResponsePayload.disassemble(response_payload_bytes)
+
+    async def write_memory(
+            self,
+            start_address: int,
+            data: bytes,
+    ) -> None:
+        """
+        Writes bytes to the memory, as Prime/STUDIO does (a read-type frame
+        with the write flag, without its programming session).
+        :param start_address:   Memory address to start writing at.
+        :param data:            The bytes to write (at most WRITE_MAX_SIZE).
+        :raises ConnectionError: if the panel does not confirm the write.
+        """
+        if not data or len(data) > self.WRITE_MAX_SIZE:
+            raise ValueError(f"Write 1..{self.WRITE_MAX_SIZE} bytes, not {len(data)}")
+        header = (
+            start_address.to_bytes(8, "little")
+            + len(data).to_bytes(4, "little")
+            + len(data).to_bytes(4, "little")
+            + b"\x01\x00\x11"
+        )
+        request = header + bytes([sum(header) & 0xFF]) + bytes(data)
+        # the panel answers with the 8-bit sum of the data
+        ack = await self.exchange_payload(
+            payload = request,
+            operation = FrameOperation.READ,
+            response_payload_length = 1,
+        )
+        if not ack or ack[0] != sum(data) & 0xFF:
+            raise ConnectionError(f"Panel did not confirm the write at {start_address:#x}")
 
     
     # ------------------------------------------------------------------
