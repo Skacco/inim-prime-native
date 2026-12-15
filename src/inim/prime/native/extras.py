@@ -113,6 +113,7 @@ SYSTEM_FLAG_BITS: dict[str, tuple[int, int]] = {
     "tamper_readers": (14, 6),
     "tamper_keypads": (14, 7),
     "tamper_expansions": (15, 0),
+    "tamper_nexus": (16, 1),          # verified on a PR060 fw 5.00
 }
 
 
