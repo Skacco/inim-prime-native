@@ -53,6 +53,13 @@ PANEL_TERMINALS: Final[int] = 10
 EXPANSION_RESISTANCES_OFFSET: Final[int] = 0x416
 EXPANSION_TERMINALS: Final[int] = 5
 EXPANSIONS_MAX: Final[int] = 40                 # wired expansions read at most
+# Keypad terminals (zone ids 510.., 2 per keypad): read over the bus at
+# (0x0100|KK)<<32 | 0x4C4, like the expansions (seen in Prime/STUDIO's
+# "Tempo reale" of a keypad terminal, PR120 4.07: 2 bytes for keypad 1 T01).
+KEYPAD_FIRST_TERMINAL: Final[int] = 510
+KEYPAD_TERMINALS: Final[int] = 2
+KEYPADS_MAX: Final[int] = 30
+KEYPAD_RESISTANCES_OFFSET: Final[int] = 0x4C4
 RESISTANCE_UNIT_OHM: Final[int] = 10
 
 # An open line reads the board's full scale: 450 kΩ on the panel, 45 kΩ (about
@@ -131,7 +138,23 @@ def terminal_location(terminal_id: int) -> tuple[int, int] | None:
     return expansion, index % EXPANSION_TERMINALS + 1
 
 
+def keypad_location(terminal_id: int) -> tuple[int, int] | None:
+    """(keypad, terminal) for a keypad terminal (Tastiera 01 T01 = 510)."""
+    index = terminal_id - KEYPAD_FIRST_TERMINAL
+    keypad = index // KEYPAD_TERMINALS + 1
+    if index < 0 or keypad > KEYPADS_MAX:
+        return None
+    return keypad, index % KEYPAD_TERMINALS + 1
+
+
+def is_wired_terminal(terminal_id: int) -> bool:
+    """A terminal with a line to read: the panel's, an expansion's or a keypad's."""
+    return terminal_location(terminal_id) is not None or keypad_location(terminal_id) is not None
+
+
 def terminal_label(terminal_id: int) -> str | None:
+    if keypad := keypad_location(terminal_id):
+        return f"Tastiera {keypad[0]:02} T{keypad[1]:02}"
     location = terminal_location(terminal_id)
     if location is None:
         return None
@@ -145,6 +168,10 @@ def expansion_resistances_address(expansion: int) -> int:
     return (0x0200 | expansion) << 32 | EXPANSION_RESISTANCES_OFFSET
 
 
+def keypad_resistances_address(keypad: int) -> int:
+    return (0x0100 | keypad) << 32 | KEYPAD_RESISTANCES_OFFSET
+
+
 def panel_resistances_address(firmware: str | None) -> int:
     major, _, _ = (firmware or "").strip().partition(".")
     if major.isdigit() and int(major) >= 5:
@@ -156,14 +183,18 @@ def resistance_reads(
         terminal_ids,
         panel_address: int = PANEL_RESISTANCES_ADDRESS,
 ) -> dict[int, tuple[int, int]]:
-    """One read per device: {expansion: (address, length)} (0 = the panel).
+    """One read per device: {expansion: (address, length)} (0 = the panel,
+    -K = keypad K).
 
     The panel read covers T01 up to the last terminal needed; an expansion
-    read covers its 5 terminals.
+    read covers its 5 terminals, a keypad's its 2.
     """
     reads: dict[int, tuple[int, int]] = {}
     panel_last = -1
     for terminal_id in terminal_ids:
+        if keypad := keypad_location(terminal_id):
+            reads[-keypad[0]] = (keypad_resistances_address(keypad[0]), KEYPAD_TERMINALS * 2)
+            continue
         location = terminal_location(terminal_id)
         if location is None:
             continue
@@ -174,12 +205,15 @@ def resistance_reads(
             reads[expansion] = (expansion_resistances_address(expansion), EXPANSION_TERMINALS * 2)
     if panel_last > 0:
         reads[0] = (panel_address, panel_last * 2)
-    return dict(sorted(reads.items()))
+    return dict(sorted(reads.items(), key = lambda item: (item[0] < 0, abs(item[0]))))
 
 
 def parse_resistances(expansion: int, data: bytes) -> dict[int, int]:
-    """{terminal_id: ohm} from one device read."""
-    first = 0 if expansion == 0 else PANEL_TERMINALS + (expansion - 1) * EXPANSION_TERMINALS
+    """{terminal_id: ohm} from one device read (-K: keypad K)."""
+    if expansion < 0:
+        first = KEYPAD_FIRST_TERMINAL + (-expansion - 1) * KEYPAD_TERMINALS
+    else:
+        first = 0 if expansion == 0 else PANEL_TERMINALS + (expansion - 1) * EXPANSION_TERMINALS
     return {
         first + i: int.from_bytes(data[i * 2:i * 2 + 2], "little") * RESISTANCE_UNIT_OHM
         for i in range(len(data) // 2)

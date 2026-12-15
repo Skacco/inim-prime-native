@@ -16,9 +16,10 @@ from inim.prime.native.models.line_resistances import (
     LineSetting,
     line_settings_address,
     parse_line_setting,
+    KEYPAD_FIRST_TERMINAL,
+    is_wired_terminal,
     parse_resistances,
     resistance_reads,
-    terminal_location,
 )
 
 MemoryReader = Callable[[int, int], Awaitable[bytes]]
@@ -59,19 +60,21 @@ async def get_line_settings(
     (see line_settings_base). Terminals whose record does not look like one are
     left out: on a firmware with a different memory layout the result is empty.
     """
-    wired = sorted({t for t in terminal_ids if terminal_location(t) is not None})
-    if not wired:
-        return {}
-    first, last = wired[0], wired[-1]
-    data = await read_stable(
-        read, line_settings_address(first, base), (last - first + 1) * LINE_RECORD_SIZE,
-    )
+    wired = sorted({t for t in terminal_ids if is_wired_terminal(t)})
     settings: dict[int, LineSetting] = {}
-    for terminal_id in wired:
-        offset = (terminal_id - first) * LINE_RECORD_SIZE
-        setting = parse_line_setting(terminal_id, data[offset:offset + LINE_RECORD_SIZE])
-        if setting is not None:
-            settings[terminal_id] = setting
+    # two blocks: panel and expansions, then the keypads (far apart)
+    for block in ([t for t in wired if t < KEYPAD_FIRST_TERMINAL], [t for t in wired if t >= KEYPAD_FIRST_TERMINAL]):
+        if not block:
+            continue
+        first, last = block[0], block[-1]
+        data = await read_stable(
+            read, line_settings_address(first, base), (last - first + 1) * LINE_RECORD_SIZE,
+        )
+        for terminal_id in block:
+            offset = (terminal_id - first) * LINE_RECORD_SIZE
+            setting = parse_line_setting(terminal_id, data[offset:offset + LINE_RECORD_SIZE])
+            if setting is not None:
+                settings[terminal_id] = setting
     return settings
 
 

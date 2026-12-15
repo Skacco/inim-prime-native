@@ -49,6 +49,7 @@ def test_one_read_per_device():
         0: (0x10089E44, 8),                           # T01..T04
         2: (expansion_resistances_address(2), 10),
         6: (expansion_resistances_address(6), 10),
+        -1: (0x0101_000004C4, 4),                     # 510: Tastiera 01 T01
     }
 
 
@@ -248,3 +249,17 @@ def test_shutter_detector():
     assert line_states(setting, 450000) == (LineState.TAMPER, None)
     generic = parse_line_setting(3, bytes.fromhex("10385b7db4021212120000 00".replace(" ", "")))
     assert generic.detector_label == "Zona generica"
+
+
+def test_keypad_terminals():
+    from inim.prime.native.models.line_resistances import keypad_location, is_wired_terminal
+    # PR120 4.07: Basculante on Tastiera 01 T01 (zone 510), Prime/STUDIO's
+    # "Tempo reale" reads 2 bytes at (0x0101 << 32) | 0x4C4
+    assert keypad_location(510) == (1, 1) and keypad_location(514) == (3, 1)
+    assert terminal_label(510) == "Tastiera 01 T01" and terminal_label(513) == "Tastiera 02 T02"
+    assert terminal_location(510) is None and is_wired_terminal(510)
+    assert not is_wired_terminal(570)                      # virtual terminals: no line
+    reads = resistance_reads([0, 510, 512])
+    assert reads[-1] == (0x0101_000004C4, 4) and reads[-2] == (0x0102_000004C4, 4)
+    assert list(reads) == [0, -1, -2]
+    assert parse_resistances(-1, bytes([2, 0, 0x5E, 0x01])) == {510: 20, 511: 3500}
