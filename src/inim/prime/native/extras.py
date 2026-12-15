@@ -166,6 +166,25 @@ def parse_power_values(response: bytes) -> dict[str, float | int]:
     return values
 
 
+# The same answer carries the lights of Prime/STUDIO's Power page as bits:
+# {flag: (byte offset, bit)}. Byte 27 follows the page's first column (read on a
+# PR060 5.00 with the battery taken out and the mains removed, against the page):
+# bit 1 "Resistenza interna batteria" (the battery just removed reads as
+# inefficient), bit 3 "Batteria disconnessa" (after the panel's battery test,
+# with the system fault bit 8 "Batteria non presente"), bit 4 "Guasto di rete".
+POWER_FLAG_BITS: dict[str, tuple[int, int]] = {
+    "battery_inefficient": (27, 1),
+    "battery_disconnected": (27, 3),
+}
+
+
+def parse_power_flags(response: bytes) -> dict[str, bool]:
+    """The battery lights of the power answer ({} if too short)."""
+    if len(response) <= max(offset for offset, _ in POWER_FLAG_BITS.values()):
+        return {}
+    return {name: bool(response[offset] >> bit & 1) for name, (offset, bit) in POWER_FLAG_BITS.items()}
+
+
 # ── Event log ───────────────────────────────────────────────────────────────
 @dataclass(frozen = True)
 class LogInfo:
