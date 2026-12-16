@@ -12,7 +12,7 @@ from inim.prime.native.operations.terminals.const import TERMINAL_IDS_INTERVAL
 from inim.prime.native.operations.terminals.get_terminal_statuses import get_terminal_statuses
 from inim.prime.native.operations.zones.const import ZONE_1_ID_OFFSET, get_zone_ids_interval
 from inim.prime.native.operations.zones.get_zone_labels import get_zone_labels
-from inim.prime.native.operations.zones.get_zone_settings import get_zone_settings
+from inim.prime.native.operations.zones.get_zone_settings import get_zone_settings, zone_settings_base
 from inim.prime.native.utils import Interval
 from inim.prime.native.wire.protocol import Protocol
 
@@ -53,7 +53,7 @@ async def initialize_terminals(
     terminal_statuses, zone_labels, zone_settings, output_labels = await asyncio.gather(
         get_terminal_statuses(protocol, statuses_interval, pin = pin),
         get_zone_labels(protocol, zone_ids_interval),
-        get_zone_settings(protocol, zone_ids_interval),
+        get_zone_settings(protocol, zone_ids_interval, zone_settings_base(firmware)),
         get_output_labels(protocol, output_interval, get_output_labels_address(firmware))
     )
 
