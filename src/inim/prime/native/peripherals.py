@@ -216,9 +216,13 @@ def as_dict(p: Peripheral) -> dict:
 
 
 # Home automation modules: one 20-byte record each (Prime/STUDIO's module
-# page, firmware 4.07): up time, down time, extra up/down time and a fourth
-# time (not shown), all u32 in ms; then u16 4, the function and its mode.
-DOMOTIC_CONFIG_ADDRESS = {"4": 0x140F6788}
+# page): up time, down time, extra up/down time and a fourth time (not
+# shown), all u32 in ms; then u16 4, the function and its mode.
+# The record block's base address is kept in the panel's pointer table, 4
+# bytes before the label pointer, and the panel fills it per firmware
+# (verified 4.07: 0x140F6788, 5.00: 0x1413A1A4) — read it there to stay
+# firmware-independent.
+DOMOTIC_CONFIG_POINTER = DOMOTIC_LABEL_POINTER - 4
 DOMOTIC_CONFIG_LENGTH = 20
 DOMOTIC_FUNCTIONS = {0: "generic", 1: "light", 3: "shutter"}
 # (function, mode) -> Prime/STUDIO's "Tipologia di funzionamento"
