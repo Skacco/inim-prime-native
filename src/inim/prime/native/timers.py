@@ -15,18 +15,23 @@ TIMER_LABEL_SIZE = 16
 TIMERS_ACTIVE_ADDRESS = 0x10089C40
 TIMERS_ENABLED_ADDRESS = 0x000057DC
 TIMERS_MASK_SIZE = 6
+# by firmware major: the enable mask moves on firmware 5 (read on a Prime060
+# 5.00, as Prime/STUDIO's "eep_user_timer_enable")
+TIMERS_ENABLED_ADDRESS_BY_MAJOR = {"4": TIMERS_ENABLED_ADDRESS, "5": 0x000063AC}
+# The labels move with the firmware too: their address is in the panel's label
+# pointer table (extras.LABEL_POINTERS["timer"]); TIMER_LABELS_ADDRESS is 4.07's
 # Timer programming, as Prime/STUDIO reads it (firmware 4.07): 180 bytes per
-# timer. 7 days of 8 bytes, Sunday first: hours on1, on2, off1, off2, then the
+# timer (firmware 5: same layout at its own address). 7 days of 8 bytes, Sunday first: hours on1, on2, off1, off2, then the
 # minutes in the same order; 0xFF = no slot. Then 15 exceptions of 8 bytes:
 # month from (0 = January), day from, month to, day to, hour on, minute on,
 # hour off, minute off. The last 4 bytes are left alone.
-TIMER_PROGRAM_ADDRESS = {"4": 0x14086544}
+TIMER_PROGRAM_ADDRESS = {"4": 0x14086544, "5": 0x140A0570}
 TIMER_PROGRAM_SIZE = 180
 TIMER_EXCEPTIONS_OFFSET = 56
 TIMER_EXCEPTIONS = 15
 # Astronomical offsets: 8 bytes per timer, seconds after sunset and after
 # sunrise (int32 LE); 100000 or -1 = not an astronomical timer.
-TIMER_ASTRO_ADDRESS = {"4": 0x14100894}
+TIMER_ASTRO_ADDRESS = {"4": 0x14100894, "5": 0x1413BF18}
 TIMER_ASTRO_UNSET = (100000, -1)
 
 
