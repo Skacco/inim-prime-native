@@ -70,6 +70,6 @@ async def set_zone_bypass(
         operation = CommandOperation.SET_ZONE_BYPASS,
         data = assemble_data(zone_id, bypass, second_zone_of_terminal),
         pin = pin,
-        # one result byte after the header, as Prime/STUDIO asks (a PrimeLAN board sends only this much)
-        response_payload_data_length = 1,
+        # two result bytes after the header, as Prime/STUDIO asks (a PrimeLAN board sends only this much)
+        response_payload_data_length = 2,
     )
