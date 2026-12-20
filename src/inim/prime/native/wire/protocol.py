@@ -142,6 +142,12 @@ class Protocol:
             response_payload_length: int | None = None,
             masked: slice | None = None,
     ) -> bytes:
+        # as Prime/STUDIO: the first request goes the old way; once the panel
+        # answers with PT, every request uses PT
+        if self._panel_pt and not self._pt:
+            self._pt = True
+            if self._logger:
+                self._logger.debug("PROTOCOL -> panel answers PT: requests use the PT protocol")
         try:
             return await self._exchange_pt(payload, operation, response_payload_length, masked)
         except ConnectionError:

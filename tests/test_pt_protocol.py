@@ -24,14 +24,24 @@ class _Fake(Protocol):
 
     async def _exchange_once(self, payload, operation, response_payload_length, masked, pt):
         self.sent.append((payload, pt, response_payload_length))
+        if not self.sent[1:] and not self._panel_pt and len(self.answers) > 1:
+            self._panel_pt = True   # first answer: PT
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
         return answer
 
 
+def test_pt_from_the_request_after_a_pt_answer():
+    p = _Fake([b"ok" + bytes(6)])
+    out = asyncio.run(p.exchange_payload(b"\x07\x00\x00\x00", FrameOperation.COMMAND, 8))
+    assert out == b"ok" and p.uses_pt and p.reconnects == 0
+    assert p.sent[0][1] is True and len(p.sent[0][0]) == 8
+
+
 def test_command_closed_switches_to_pt_and_strips_tail():
     p = _Fake([ConnectionError("closed"), b"\x07\x00\x00\x00data" + bytes(6)])
+    p._panel_pt = False
     out = asyncio.run(p.exchange_payload(b"\x07\x00\x00\x00", FrameOperation.COMMAND, 8))
     assert out == b"\x07\x00\x00\x00data"
     assert p.uses_pt and p.reconnects == 1
@@ -52,6 +62,7 @@ def test_pt_time_refused_resyncs_and_retries():
 
 def test_read_errors_are_not_retried():
     p = _Fake([ConnectionError("closed")])
+    p._panel_pt = False
     try:
         asyncio.run(p.exchange_payload(b"r", FrameOperation.READ))
     except ConnectionError:
