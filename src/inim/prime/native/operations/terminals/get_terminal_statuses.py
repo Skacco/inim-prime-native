@@ -65,8 +65,10 @@ async def get_chunk(
         assemble_data(start_terminal, end_terminal),
         pin,
         # the answer's length must be declared: a PrimeLAN board sends only
-        # that much (nothing when it is 0) and closes the connection
-        response_payload_data_length = TERMINAL_STATUS_SIZE * (end_terminal - start_terminal),
+        # that much (nothing when it is 0) and closes the connection. The
+        # panel always answers 20 terminals, also for the last, shorter
+        # chunk: Prime/STUDIO always asks for the full 200 bytes
+        response_payload_data_length = RESPONSE_PAYLOAD_DATA_LENGTH,
     )
 
     return disassemble_payload(start_terminal, end_terminal, response)
