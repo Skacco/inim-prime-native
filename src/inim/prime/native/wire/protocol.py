@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Final, Self
 
 from inim.prime.native.const import CommandOperation, FrameOperation
@@ -21,7 +22,19 @@ class Protocol:
         "_crypto",
         "_transport",
         "_use_outer_frame",
+        "_panel_pt",
+        "_pt",
+        "_time_offset",
     )
+
+    # Prime/STUDIO's "PT" protocol (libdriver): once a panel answers with the
+    # 0x5054 inner magic, requests carry that magic too and end with the time
+    # (seconds since 2000-01-01, 4 bytes LE); the answers end with the panel's
+    # time (4 bytes) and a status (2 bytes, 1 = time refused: resync, retry)
+    PT_MAGIC: Final[bytes] = b"\x50\x54"
+    PT_EPOCH: Final[int] = 946684800
+    PT_TAIL: Final[int] = 6
+    PT_TIME_REFUSED: Final[int] = 1
 
     def __init__(
             self,
@@ -54,6 +67,11 @@ class Protocol:
         self._crypto = Cipher(password)
 
         self._use_outer_frame = use_outer_frame
+
+        # PT protocol: the panel answered with it / requests use it
+        self._panel_pt = False
+        self._pt = False
+        self._time_offset = 0
 
         # TCP transport, owns the connection lifecycle and raw byte exchange.
         self._transport = Transport(
@@ -112,12 +130,65 @@ class Protocol:
     # ------------------------------------------------------------------
     # Raw read / command primitives
     # ------------------------------------------------------------------
+    @property
+    def uses_pt(self) -> bool:
+        """True once the requests use Prime/STUDIO's PT protocol."""
+        return self._pt
+
     async def exchange_payload(
             self,
             payload: bytes,
             operation: FrameOperation,
             response_payload_length: int | None = None,
             masked: slice | None = None,
+    ) -> bytes:
+        try:
+            return await self._exchange_pt(payload, operation, response_payload_length, masked)
+        except ConnectionError:
+            # a panel that answers with PT may close the connection on a
+            # command sent the old way (seen with a PrimeLAN 4.00): switch to
+            # PT, as Prime/STUDIO does, and try once more
+            if self._pt or not self._panel_pt or operation != FrameOperation.COMMAND:
+                raise
+            if self._logger:
+                self._logger.warning("PROTOCOL -> panel closed the connection on a command: retrying with the PT protocol")
+            self._pt = True
+            await self._transport.reconnect()
+            return await self._exchange_pt(payload, operation, response_payload_length, masked)
+
+    async def _exchange_pt(
+            self,
+            payload: bytes,
+            operation: FrameOperation,
+            response_payload_length: int | None,
+            masked: slice | None,
+    ) -> bytes:
+        if not self._pt:
+            return await self._exchange_once(payload, operation, response_payload_length, masked, False)
+        for attempt in range(2):
+            sent = int(time.time()) - self.PT_EPOCH
+            stamped = payload + ((sent + self._time_offset) & 0xFFFFFFFF).to_bytes(4, "little")
+            length = response_payload_length + self.PT_TAIL if response_payload_length is not None else None
+            response = await self._exchange_once(stamped, operation, length, masked, True)
+            if len(response) < self.PT_TAIL:
+                return response
+            tail = response[-self.PT_TAIL:]
+            status = int.from_bytes(tail[4:6], "little")
+            if status == self.PT_TIME_REFUSED and attempt == 0:
+                self._time_offset = int.from_bytes(tail[0:4], "little") - sent
+                if self._logger:
+                    self._logger.debug("PROTOCOL -> PT time refused, offset now %d s", self._time_offset)
+                continue
+            return response[:-self.PT_TAIL]
+        return response[:-self.PT_TAIL]
+
+    async def _exchange_once(
+            self,
+            payload: bytes,
+            operation: FrameOperation,
+            response_payload_length: int | None,
+            masked: slice | None,
+            pt: bool,
     ) -> bytes:
         if self._logger and self._logger.isEnabledFor(logging.DEBUG):
             self._logger.debug(
@@ -134,6 +205,8 @@ class Protocol:
             encrypted_payload = encrypted_payload,
             operation = operation,
         )
+        if pt:
+            inner_frame.header.magic = self.PT_MAGIC
 
         frame: Frame = inner_frame
 
@@ -155,6 +228,10 @@ class Protocol:
             response_encrypted_payload = OuterFrame.disassemble(response_frame)
         else:
             response_encrypted_payload = InnerFrame.disassemble(response_frame)
+
+        inner_start = 12 if self._use_outer_frame else 0
+        if response_frame[inner_start:inner_start + 2] == self.PT_MAGIC:
+            self._panel_pt = True
 
         # Decrypt and return the plaintext response
         response_payload = self._crypto.decrypt(response_encrypted_payload)
