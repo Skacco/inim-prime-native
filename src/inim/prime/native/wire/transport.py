@@ -236,7 +236,7 @@ class Transport:
             # Log outgoing frame
             if self._logger:
                 self._logger.debug(
-                    "TRANSPORT -> TX %d bytes", len(frame)
+                    "TRANSPORT -> TX %d bytes, headers %s", len(frame), frame[:22].hex(" ")
                 )
 
             # Send frame

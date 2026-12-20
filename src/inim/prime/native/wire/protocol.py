@@ -117,7 +117,14 @@ class Protocol:
             payload: bytes,
             operation: FrameOperation,
             response_payload_length: int | None = None,
+            masked: slice | None = None,
     ) -> bytes:
+        if self._logger and self._logger.isEnabledFor(logging.DEBUG):
+            self._logger.debug(
+                "PROTOCOL -> TX %s payload (plain) %s, expected response payload %s bytes",
+                operation.name, self._hex(payload, masked), response_payload_length,
+            )
+
         # Encrypt the payload using AES-128-CBC
         encrypted_payload = self._crypto.encrypt(
             plaintext = payload,
@@ -152,8 +159,24 @@ class Protocol:
         # Decrypt and return the plaintext response
         response_payload = self._crypto.decrypt(response_encrypted_payload)
 
+        if self._logger and self._logger.isEnabledFor(logging.DEBUG):
+            self._logger.debug(
+                "PROTOCOL -> RX header %s, payload (plain, %d bytes) %s",
+                response_frame[:22].hex(" "), len(response_payload),
+                self._hex(response_payload[:64], masked),
+            )
+
         return response_payload
 
+
+    @staticmethod
+    def _hex(data: bytes, masked: slice | None = None) -> str:
+        """Hex dump for the debug log; the bytes in `masked` (the PIN) are written as '**'."""
+        out = [f"{b:02x}" for b in data]
+        if masked is not None:
+            for i in range(*masked.indices(len(out))):
+                out[i] = "**"
+        return " ".join(out)
 
     async def execute_command(
             self,
@@ -198,6 +221,7 @@ class Protocol:
             payload = payload,
             operation = FrameOperation.COMMAND,
             response_payload_length = response_payload_length,
+            masked = CommandWithPinRequestPayload.Layout.pin,
         )
 
         return CommandWithPinResponsePayload.disassemble(response_payload)

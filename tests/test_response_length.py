@@ -10,7 +10,7 @@ class _Probe(Protocol):
     def __init__(self):
         self.asked = None
 
-    async def exchange_payload(self, payload, operation, response_payload_length=None):
+    async def exchange_payload(self, payload, operation, response_payload_length=None, masked=None):
         self.asked = response_payload_length
         raise RuntimeError("stop")
 
