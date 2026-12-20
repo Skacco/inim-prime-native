@@ -51,3 +51,13 @@ def test_closed_connection_is_not_retried():
     else:
         raise AssertionError("expected ConnectionError")
     assert not p.uses_pt
+
+
+def test_response_length_counts_the_full_padding_block():
+    from inim.prime.native.wire.cipher import Cipher
+    from inim.prime.native.wire.frame import InnerFrame, OuterFrame
+    inner = InnerFrame.build(encrypted_payload=bytes(16), operation=FrameOperation.COMMAND)
+    for plain in (38, 218, 224, 1031):
+        outer = OuterFrame.build(inner_frame=inner, response_payload_length=plain)
+        encrypted = len(Cipher("pass").encrypt(bytes(plain)))
+        assert outer.header.response_inner_frame_length_int == encrypted + 10, plain

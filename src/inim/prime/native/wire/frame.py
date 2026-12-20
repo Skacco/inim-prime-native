@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Self, ClassVar, Final
 
 from inim.prime.native.const import FrameOperation
-from inim.prime.native.utils import round_up_to_block, crc16_arc, next_slice
+from inim.prime.native.utils import crc16_arc, next_slice
 from .cipher import Cipher
 from .header import Header, OuterHeader, InnerHeader
 
@@ -387,7 +387,8 @@ class OuterFrame(Frame):
         inner_frame_length = inner_frame.header.inner_frame_length_int
 
         if response_payload_length is not None:
-            response_inner_frame_length = round_up_to_block(response_payload_length, Cipher.AES_BLOCK_SIZE) + InnerHeader.Layout.size
+            # PKCS#7 always pads: a payload that fills whole blocks gets one more block
+            response_inner_frame_length = (response_payload_length // Cipher.AES_BLOCK_SIZE + 1) * Cipher.AES_BLOCK_SIZE + InnerHeader.Layout.size
         else:
             response_inner_frame_length = OuterHeader.RESPONSE_INNER_FRAME_LENGTH_DEFAULT
 
