@@ -148,19 +148,7 @@ class Protocol:
             self._pt = True
             if self._logger:
                 self._logger.debug("PROTOCOL -> panel answers PT: requests use the PT protocol")
-        try:
-            return await self._exchange_pt(payload, operation, response_payload_length, masked)
-        except ConnectionError:
-            # a panel that answers with PT may close the connection on a
-            # command sent the old way (seen with a PrimeLAN 4.00): switch to
-            # PT, as Prime/STUDIO does, and try once more
-            if self._pt or not self._panel_pt or operation != FrameOperation.COMMAND:
-                raise
-            if self._logger:
-                self._logger.warning("PROTOCOL -> panel closed the connection on a command: retrying with the PT protocol")
-            self._pt = True
-            await self._transport.reconnect()
-            return await self._exchange_pt(payload, operation, response_payload_length, masked)
+        return await self._exchange_pt(payload, operation, response_payload_length, masked)
 
     async def _exchange_pt(
             self,
