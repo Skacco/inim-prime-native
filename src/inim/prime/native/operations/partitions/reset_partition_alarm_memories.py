@@ -38,4 +38,6 @@ async def reset_partition_memories(
         operation = CommandOperation.RESET_PARTITIONS,
         data = assemble_data(partition_ids),
         pin = pin,
+        # one result byte after the header, as Prime/STUDIO asks (a PrimeLAN board sends only this much)
+        response_payload_data_length = 1,
     )

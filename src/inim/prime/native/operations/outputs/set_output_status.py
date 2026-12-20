@@ -47,4 +47,6 @@ async def set_output_status(
         operation = CommandOperation.SET_OUTPUT_STATUS,
         data = assemble_data(idx, status),
         pin = pin,
+        # one result byte after the header, as Prime/STUDIO asks (a PrimeLAN board sends only this much)
+        response_payload_data_length = 1,
     )

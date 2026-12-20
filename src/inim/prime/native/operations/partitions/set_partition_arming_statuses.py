@@ -38,4 +38,6 @@ async def set_partition_arming_statuses(
         operation = COMMAND_OPERATION,
         data = assemble_data(arming_status),
         pin = pin,
+        # one result byte after the header, as Prime/STUDIO asks (a PrimeLAN board sends only this much)
+        response_payload_data_length = 1,
     )

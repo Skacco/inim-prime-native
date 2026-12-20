@@ -64,6 +64,9 @@ async def get_chunk(
         COMMAND_OPERATION,
         assemble_data(start_terminal, end_terminal),
         pin,
+        # the answer's length must be declared: a PrimeLAN board sends only
+        # that much (nothing when it is 0) and closes the connection
+        response_payload_data_length = TERMINAL_STATUS_SIZE * (end_terminal - start_terminal),
     )
 
     return disassemble_payload(start_terminal, end_terminal, response)
