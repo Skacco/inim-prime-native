@@ -292,6 +292,10 @@ class Transport:
                     header.inner_body_length,
                 )
 
+            # an empty answer (the PrimeLAN sends one when it cannot reply): say so plainly
+            if header.inner_body_length == 0:
+                raise ValueError("Empty response from the panel (0 bytes, PrimeLAN).")
+
             # Read inner frame
             inner_body = await asyncio.wait_for(
                 self._reader.readexactly(header.inner_body_length),

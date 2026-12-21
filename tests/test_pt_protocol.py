@@ -61,3 +61,18 @@ def test_response_length_counts_the_full_padding_block():
         outer = OuterFrame.build(inner_frame=inner, response_payload_length=plain)
         encrypted = len(Cipher("pass").encrypt(bytes(plain)))
         assert outer.header.response_inner_frame_length_int == encrypted + 10, plain
+
+
+def test_empty_answer_says_so():
+    from inim.prime.native.wire.header import OuterHeader
+    from inim.prime.native.wire.transport import Transport
+
+    async def run():
+        t = Transport("x", 1)
+        t._reader = asyncio.StreamReader()
+        t._reader.feed_data(b"PS" + bytes(10))   # outer header declaring 0 bytes
+        try:
+            await t._receive(OuterHeader)
+        except ValueError as err:
+            return str(err)
+    assert "Empty response" in asyncio.run(run())
