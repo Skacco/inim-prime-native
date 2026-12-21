@@ -28,6 +28,11 @@ SCENARIO_PREPARE_OPERATION: Final[int] = 60
 SCENARIO_PREPARE_LENGTH: Final[int] = 270
 SCENARIO_ACTIVATE_OPERATION: Final[int] = 59
 SCENARIO_ACTIVATE_LENGTH: Final[int] = 271
+# with the PT protocol (firmware 5) the answers are longer: a PrimeLAN 4.00
+# declared 426 bytes for op 60 (400..415 plain with the 6-byte PT tail)
+# and sends only what is asked for
+SCENARIO_PREPARE_LENGTH_PT: Final[int] = 400
+SCENARIO_ACTIVATE_LENGTH_PT: Final[int] = 401
 # op 13: system status, fault bits (same bits as PrimeLAN) at byte 4 and the
 # supply voltage in tenths of a volt at byte 20.
 SYSTEM_STATUS_OPERATION: Final[int] = 13
