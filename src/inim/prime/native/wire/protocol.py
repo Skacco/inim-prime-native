@@ -12,6 +12,10 @@ from .payload import ReadRequestPayload, ReadResponsePayload, CommandWithPinRequ
 from .transport import Transport
 
 
+class ReplayMiss(LookupError):
+    """A replayed request has no recorded answer."""
+
+
 class Protocol:
     READ_REQUEST_MAX_CHUNK_SIZE: Final[int] = 1024
     # Prime/STUDIO writes configuration in blocks of up to 400 bytes
@@ -25,6 +29,8 @@ class Protocol:
         "_panel_pt",
         "_pt",
         "_time_offset",
+        "_recording",
+        "_replay",
     )
 
     # Prime/STUDIO's "PT" protocol (libdriver): once a panel answers with the
@@ -72,6 +78,8 @@ class Protocol:
         self._panel_pt = False
         self._pt = False
         self._time_offset = 0
+        self._recording: dict[str, str] | None = None
+        self._replay: dict[str, str] | None = None
 
         # TCP transport, owns the connection lifecycle and raw byte exchange.
         self._transport = Transport(
@@ -135,12 +143,65 @@ class Protocol:
         """True once the requests use Prime/STUDIO's PT protocol."""
         return self._pt
 
+    ## Recording / replay of the answers (the start-up discovery read from a cache)
+    @staticmethod
+    def _cache_key(payload: bytes, operation: FrameOperation, length: int | None, masked: slice | None) -> str:
+        """The request without the PIN (its bytes zeroed), as a cache key."""
+        data = bytearray(payload)
+        if masked is not None:
+            for i in range(*masked.indices(len(data))):
+                data[i] = 0
+        return f"{operation.name}:{data.hex()}:{length}"
+
+    def start_recording(self) -> None:
+        """Keep every answer (PIN bytes zeroed) until stop_recording()."""
+        self._recording = {}
+
+    def stop_recording(self) -> dict[str, str]:
+        recorded, self._recording = getattr(self, "_recording", None) or {}, None
+        return recorded
+
+    def start_replay(self, answers: dict[str, str]) -> None:
+        """Answer from `answers` (a recording) without touching the panel;
+        a request not in it raises ReplayMiss."""
+        self._replay = answers
+
+    def stop_replay(self) -> None:
+        self._replay = None
+
     async def exchange_payload(
             self,
             payload: bytes,
             operation: FrameOperation,
             response_payload_length: int | None = None,
             masked: slice | None = None,
+    ) -> bytes:
+        replay = getattr(self, "_replay", None)
+        if replay is not None:
+            answer = replay.get(self._cache_key(payload, operation, response_payload_length, masked))
+            if answer is None:
+                raise ReplayMiss(f"{operation.name} request not in the recording")
+            data = bytearray.fromhex(answer)
+            if masked is not None:   # the PIN echoed back: from this request
+                for i in range(*masked.indices(min(len(data), len(payload)))):
+                    data[i] = payload[i]
+            return bytes(data)
+        response = await self._exchange_live(payload, operation, response_payload_length, masked)
+        recording = getattr(self, "_recording", None)
+        if recording is not None:
+            data = bytearray(response)
+            if masked is not None:
+                for i in range(*masked.indices(len(data))):
+                    data[i] = 0
+            recording[self._cache_key(payload, operation, response_payload_length, masked)] = data.hex()
+        return response
+
+    async def _exchange_live(
+            self,
+            payload: bytes,
+            operation: FrameOperation,
+            response_payload_length: int | None,
+            masked: slice | None,
     ) -> bytes:
         # as Prime/STUDIO: the first request goes the old way; once the panel
         # answers with PT, every request uses PT

@@ -45,8 +45,12 @@ from inim.prime.native.models.thermostats import Thermostat, thermostat_name
 from inim.prime.native.models.radio import RadioDevice, RadioStatus, radio_devices_address
 from inim.prime.native.operations.radio.get_radio import get_radio_devices, get_radio_status
 from inim.prime.native.utils import Interval, make_intervals
-from inim.prime.native.wire.protocol import Protocol
+from inim.prime.native.wire.protocol import Protocol, ReplayMiss
 from inim.prime.native.wire.transport import Transport
+
+
+# the layout of init_cache: a different one is not used
+INIT_CACHE_VERSION = 1
 
 
 class NotInitializedError(RuntimeError):
@@ -104,6 +108,7 @@ class Client:
         "_initialized",
         "_thermostat_table_address",
         "_icon_table_address",
+        "_init_cache",
     )
 
     ###
@@ -173,6 +178,7 @@ class Client:
         self._model: str | None = None
 
         self._initialized = False
+        self._init_cache: dict | None = None
 
     ###
     ### Connection lifecycle
@@ -218,70 +224,149 @@ class Client:
         Must be called (and awaited) once, after connect(), before using any
         of the status/command accessors below.
 
+        The answers are recorded: init_cache then holds them, for
+        initialize_cached() at the next start.
         """
 
         async with self._lock:
-            serial_number, firmware, model = await get_panel_info(self._protocol)
+            self._protocol.start_recording()
+            try:
+                found = await self._discover()
+            finally:
+                recorded = self._protocol.stop_recording()
+            self._apply(found)
+            self._init_cache = {"version": INIT_CACHE_VERSION, "answers": recorded}
 
-            # The id of a double zone's second zone depends on the firmware.
-            zone_1_id_offset = get_zone_1_id_offset(firmware)
-            terminals = await initialize_terminals(
-                self._protocol, self._pin, zone_1_id_offset, firmware,
-            )
+    async def initialize_cached(self, cache: dict | None) -> bool:
+        """
+        The discovery from a cache (init_cache of an earlier start), without
+        asking the panel: the names and the configuration as they were then,
+        the statuses as they were then too (the next status reads update them).
+        False (nothing changed) when the cache does not fit; then initialize().
+        Check it later with check_initialization().
+        """
+        if not cache or cache.get("version") != INIT_CACHE_VERSION or not cache.get("answers"):
+            return False
+        async with self._lock:
+            self._protocol.start_replay(cache["answers"])
+            try:
+                found = await self._discover()
+            except (ReplayMiss, ValueError, KeyError, IndexError):
+                return False
+            finally:
+                self._protocol.stop_replay()
+            self._apply(found)
+            self._init_cache = cache
+            return True
 
-            zone_to_terminal: dict[int, int] = {}
-            zones: dict[int, Zone] = {}
-            outputs: dict[int, Output] = {}
-            single_zones: dict[int, SingleZone] = {}
-            double_zones: dict[int, DoubleZone] = {}
+    async def check_initialization(self) -> bool:
+        """
+        The discovery read again from the panel (the client keeps what it has):
+        True when terminals, names and configuration are the same as now.
+        init_cache is updated with the new answers either way.
+        """
+        async with self._lock:
+            self._protocol.start_recording()
+            try:
+                found = await self._discover()
+            finally:
+                recorded = self._protocol.stop_recording()
+        old = (self._init_cache or {}).get("answers") or {}
+        self._init_cache = {"version": INIT_CACHE_VERSION, "answers": recorded}
+        # memory (names, configuration): every read of the cache gives the same bytes
+        same_memory = all(recorded.get(k) == v for k, v in old.items() if k.startswith("READ:"))
+        same_terminals = {i: type(t).__name__ for i, t in found["terminals"].items()} == \
+            {i: type(t).__name__ for i, t in (self._terminals or {}).items()}
+        return same_memory and same_terminals and (found["serial_number"], found["firmware"]) == \
+            (self._serial_number, self._firmware)
 
-            for terminal_id, terminal in terminals.items():
-                if isinstance(terminal, ZoneTerminal):
-                    if isinstance(terminal, SingleZone):
-                        single_zones[terminal_id] = terminal
-                    elif isinstance(terminal, DoubleZone):
-                        double_zones[terminal_id] = terminal
-                    for zone in terminal.zones:
-                        zone_to_terminal[zone.zone_id] = terminal_id
-                        zones[zone.zone_id] = zone
-                if isinstance(terminal, Output):
-                    outputs[terminal_id] = terminal
+    @property
+    def init_cache(self) -> dict | None:
+        """The recorded discovery answers (no PIN), JSON-safe, for initialize_cached()."""
+        return self._init_cache
 
-            zone_ids_by_partition = get_zone_ids_by_partition(zones)
-            partitions = await initialize_partitions(
-                protocol = self._protocol,
-                zone_ids_by_partition = zone_ids_by_partition,
-                pin = self._pin,
-            )
+    async def _discover(self) -> dict:
+        serial_number, firmware, model = await get_panel_info(self._protocol)
 
-            zone_terminals: dict[int, ZoneTerminal] = {**single_zones, **double_zones}
+        # The id of a double zone's second zone depends on the firmware.
+        zone_1_id_offset = get_zone_1_id_offset(firmware)
+        terminals = await initialize_terminals(
+            self._protocol, self._pin, zone_1_id_offset, firmware,
+        )
 
-            ### Intervals creation
-            terminal_intervals = make_intervals(sorted(terminals))
-            output_intervals = make_intervals(sorted(outputs))
-            single_zone_intervals = make_intervals(sorted(single_zones))
-            double_zone_intervals = make_intervals(sorted(double_zones))
-            zone_terminal_intervals = make_intervals(sorted(zone_terminals))
+        zone_to_terminal: dict[int, int] = {}
+        zones: dict[int, Zone] = {}
+        outputs: dict[int, Output] = {}
+        single_zones: dict[int, SingleZone] = {}
+        double_zones: dict[int, DoubleZone] = {}
 
-            ### Attributes assignment
-            self._serial_number = serial_number
-            self._firmware = firmware
-            self._model = model
-            self._terminals = terminals
-            self._terminal_intervals = terminal_intervals
-            self._zone_to_terminal = zone_to_terminal
-            self._zone_1_id_offset = zone_1_id_offset
-            self._zones = zones
-            self._outputs = outputs
-            self._output_intervals = output_intervals
-            self._single_zones = single_zones
-            self._single_zone_intervals = single_zone_intervals
-            self._double_zones = double_zones
-            self._double_zone_intervals = double_zone_intervals
-            self._zone_terminals = zone_terminals
-            self._zone_terminal_intervals = zone_terminal_intervals
-            self._partitions = partitions
-            self._initialized = True
+        for terminal_id, terminal in terminals.items():
+            if isinstance(terminal, ZoneTerminal):
+                if isinstance(terminal, SingleZone):
+                    single_zones[terminal_id] = terminal
+                elif isinstance(terminal, DoubleZone):
+                    double_zones[terminal_id] = terminal
+                for zone in terminal.zones:
+                    zone_to_terminal[zone.zone_id] = terminal_id
+                    zones[zone.zone_id] = zone
+            if isinstance(terminal, Output):
+                outputs[terminal_id] = terminal
+
+        zone_ids_by_partition = get_zone_ids_by_partition(zones)
+        partitions = await initialize_partitions(
+            protocol = self._protocol,
+            zone_ids_by_partition = zone_ids_by_partition,
+            pin = self._pin,
+        )
+
+        zone_terminals: dict[int, ZoneTerminal] = {**single_zones, **double_zones}
+
+        ### Intervals creation
+        terminal_intervals = make_intervals(sorted(terminals))
+        output_intervals = make_intervals(sorted(outputs))
+        single_zone_intervals = make_intervals(sorted(single_zones))
+        double_zone_intervals = make_intervals(sorted(double_zones))
+        zone_terminal_intervals = make_intervals(sorted(zone_terminals))
+
+        return {
+            "serial_number": serial_number,
+            "firmware": firmware,
+            "model": model,
+            "terminals": terminals,
+            "terminal_intervals": terminal_intervals,
+            "zone_to_terminal": zone_to_terminal,
+            "zone_1_id_offset": zone_1_id_offset,
+            "zones": zones,
+            "outputs": outputs,
+            "output_intervals": output_intervals,
+            "single_zones": single_zones,
+            "single_zone_intervals": single_zone_intervals,
+            "double_zones": double_zones,
+            "double_zone_intervals": double_zone_intervals,
+            "zone_terminals": zone_terminals,
+            "zone_terminal_intervals": zone_terminal_intervals,
+            "partitions": partitions,
+        }
+
+    def _apply(self, found: dict) -> None:
+        self._serial_number = found["serial_number"]
+        self._firmware = found["firmware"]
+        self._model = found["model"]
+        self._terminals = found["terminals"]
+        self._terminal_intervals = found["terminal_intervals"]
+        self._zone_to_terminal = found["zone_to_terminal"]
+        self._zone_1_id_offset = found["zone_1_id_offset"]
+        self._zones = found["zones"]
+        self._outputs = found["outputs"]
+        self._output_intervals = found["output_intervals"]
+        self._single_zones = found["single_zones"]
+        self._single_zone_intervals = found["single_zone_intervals"]
+        self._double_zones = found["double_zones"]
+        self._double_zone_intervals = found["double_zone_intervals"]
+        self._zone_terminals = found["zone_terminals"]
+        self._zone_terminal_intervals = found["zone_terminal_intervals"]
+        self._partitions = found["partitions"]
+        self._initialized = True
 
     async def ensure_initialized(self) -> None:
         """
