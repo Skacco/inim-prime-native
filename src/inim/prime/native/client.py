@@ -264,13 +264,14 @@ class Client:
         The discovery read again from the panel (the client keeps what it has):
         True when terminals, names and configuration are the same as now.
         init_cache is updated with the new answers either way.
+        The client lock is not held: the other requests (status reads,
+        commands) go on between these reads.
         """
-        async with self._lock:
-            self._protocol.start_recording()
-            try:
-                found = await self._discover()
-            finally:
-                recorded = self._protocol.stop_recording()
+        self._protocol.start_recording()
+        try:
+            found = await self._discover()
+        finally:
+            recorded = self._protocol.stop_recording()
         old = (self._init_cache or {}).get("answers") or {}
         self._init_cache = {"version": INIT_CACHE_VERSION, "answers": recorded}
         # memory (names, configuration): every read of the cache gives the same bytes
