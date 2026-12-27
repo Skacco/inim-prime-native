@@ -478,6 +478,12 @@ class Client:
         return self._serial_number, self._firmware, self._model
 
     @property
+    def firmware_major(self) -> str:
+        """"4" for firmware 4.07 and the like; empty if not initialised yet."""
+        info = self.panel_info
+        return (info[1] or "").strip().split(".", 1)[0] if info else ""
+
+    @property
     def terminals(self) -> MappingProxyType[int, Terminal]:
         """:return: Read-only view of all terminals, keyed by terminal ID."""
         return MappingProxyType(self._terminals)
@@ -724,7 +730,7 @@ class Client:
     async def get_thermostat_labels(self) -> tuple[dict[int, str], dict[int, str]]:
         """(keypad labels, sensor labels): the names thermostats take."""
         async with self._lock:
-            return await get_thermostat_labels(self._protocol)
+            return await get_thermostat_labels(self._protocol, self.firmware_major)
 
     async def get_thermostats(
             self,
@@ -736,7 +742,7 @@ class Client:
         """
         keypad, sensor = labels if labels is not None else await self.get_thermostat_labels()
         async with self._lock:
-            temperatures = await get_thermostat_temperatures(self._protocol)
+            temperatures = await get_thermostat_temperatures(self._protocol, self.firmware_major)
         return {
             index: Thermostat(index, thermostat_name(index, keypad, sensor), temperature)
             for index, temperature in temperatures.items()
@@ -760,7 +766,7 @@ class Client:
         a temperature; pass get_thermostats().keys() to skip that read)."""
         if indexes is None:
             async with self._lock:
-                indexes = list(await get_thermostat_temperatures(self._protocol))
+                indexes = list(await get_thermostat_temperatures(self._protocol, self.firmware_major))
         indexes = sorted(indexes)
         if not indexes:
             return {}

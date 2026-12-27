@@ -46,6 +46,24 @@ PERIPHERAL_ADDRESSES: dict[str, dict[str, tuple[int, tuple[int, int]]]] = {
         "probe": (0x43, (0x10089E5F, 0x10089E17)),
     },
 }
+# Older firmware, from Prime/STUDIO's own map of it (its Centrale5.dll; the same
+# source gives the 4.x and 5.x addresses above). 3.x: as 4.x. 1.x and 2.x:
+# shorter masks, one after the other, no home automation modules nor probes.
+PERIPHERAL_ADDRESSES["3"] = PERIPHERAL_ADDRESSES["4"]
+PERIPHERAL_ADDRESSES["1"] = PERIPHERAL_ADDRESSES["2"] = {
+    kind: (0x1820 + offset, (0x10089FA4 + offset, 0x10089F90 + offset))
+    for kind, offset in (("reader", 0), ("expansion", 4), ("keypad", 10), ("siren", 12), ("nexus", 14))
+}
+_MASK_SIZES_2 = {"reader": 4, "expansion": 6}   # 20 readers, 40 expansions, 15 keypads
+
+
+def mask_size(major: str, kind: str) -> int:
+    """Bytes of a presence or status mask on this firmware."""
+    if major in ("1", "2"):
+        return _MASK_SIZES_2.get(kind, 2)
+    return PERIPHERAL_KINDS[kind][1]
+
+
 # Label pointer of the home-automation modules (the shared table only covers
 # the first 72 bytes): 0x1A002400 + 0x328.
 DOMOTIC_LABEL_POINTER = 0x1A002728

@@ -52,7 +52,7 @@ The goal is to provide a Home Assistant integration that communicates with Inim 
 
 **Decoding modules** (pure functions, no I/O: addresses, payloads and parsers)
 
-- `peripherals` — bus peripherals as Prime/STUDIO's "Periferiche" page shows them: keypads, expansions, readers, sirens, Nexus (signal, credit, network), home automation modules, temperature probes and isolators; firmware, supply voltage and state, firmware 4.x and 5.x; home automation module type and shutter times (4.x) and the SMS commands kept by the Nexus
+- `peripherals` — bus peripherals as Prime/STUDIO's "Periferiche" page shows them: keypads, expansions, readers, sirens, Nexus (signal, credit, network), home automation modules, temperature probes and isolators; firmware, supply voltage and state, firmware 4.x and 5.x (1.x to 3.x too, from Prime/STUDIO's address map, not tried on a panel yet); home automation module type and shutter times (4.x) and the SMS commands kept by the Nexus
 - `climate` — thermostat programming records (mode, season, set points, daily and weekly programs) and the shutter position command
 - `icons` — the panel's 80 icons (20 x 16 pixels): read and draw
 - `extras` — scenarios (active, programmed, activation), system status (faults, supply voltage) and the event log

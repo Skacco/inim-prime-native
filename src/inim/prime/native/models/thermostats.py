@@ -34,6 +34,21 @@ class Thermostat:
     temperature: float  # degrees Celsius
 
 
+# Firmware 1.x and 2.x have no thermostat status command: Prime/STUDIO reads
+# each keypad's temperature (tenths of a degree) from the keypad itself.
+KEYPAD_TEMPERATURE_OFFSET: Final[int] = 0x75A
+
+
+def keypad_temperature_address(keypad: int) -> int:
+    """Bus address of a keypad's temperature (2 bytes, keypad 1-based)."""
+    return (0x0100 | keypad) << 32 | KEYPAD_TEMPERATURE_OFFSET
+
+
+def parse_keypad_temperature(raw: bytes) -> float | None:
+    value = int.from_bytes(raw[:2], "little")
+    return None if len(raw) < 2 or value in (0x0000, 0xFFFF) or value > 1000 else round(value / 10, 1)
+
+
 def thermostat_status_payload() -> bytes:
     # operation (4 LE) + 8 bytes, as Prime/STUDIO sends it for its
     # thermostat page (a read-only status command)

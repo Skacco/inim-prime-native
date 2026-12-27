@@ -53,6 +53,22 @@ LABEL_POINTERS: Final[dict[str, int]] = {
     "expansion": 40, "key": 44, "phone": 48, "scenario": 52, "timer": 56,
     "event_text": 64, "siren": 68,
 }
+# Firmware 1.x and 2.x: Prime/STUDIO uses fixed addresses, here only for a
+# pointer that is not set
+LABEL_ADDRESSES_2: Final[dict[str, int]] = {
+    "area": 0x14030D20, "user": 0x14032D00, "reader": 0x14033340, "keypad": 0x14033520,
+    "expansion": 0x14033700, "key": 0x14033980, "phone": 0x140342E0, "scenario": 0x140343D0,
+    "timer": 0x140346F0, "siren": 0x140349F0,
+}
+
+
+def label_address(kind: str, pointer: int, major: str) -> int:
+    """Address of a label table from its pointer; 0 when it is not known."""
+    if 0x14000000 <= pointer < 0x14800000:
+        return pointer
+    return LABEL_ADDRESSES_2.get(kind, 0) if major in ("1", "2") else 0
+
+
 # Object kind (4th byte of an event type) -> label table.
 EVENT_OBJECT_KINDS: Final[dict[int, str]] = {
     0x01: "zone", 0x0C: "zone", 0x02: "area", 0x03: "user", 0x04: "key",

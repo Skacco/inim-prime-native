@@ -17,7 +17,12 @@ TIMERS_ENABLED_ADDRESS = 0x000057DC
 TIMERS_MASK_SIZE = 6
 # by firmware major: the enable mask moves on firmware 5 (read on a Prime060
 # 5.00, as Prime/STUDIO's "eep_user_timer_enable")
-TIMERS_ENABLED_ADDRESS_BY_MAJOR = {"4": TIMERS_ENABLED_ADDRESS, "5": 0x000063AC}
+TIMERS_ENABLED_ADDRESS_BY_MAJOR = {
+    "1": 0x00005AD4, "2": 0x00005AD4, "3": TIMERS_ENABLED_ADDRESS, "4": TIMERS_ENABLED_ADDRESS, "5": 0x000063AC,
+}
+# 1.x to 3.x from Prime/STUDIO's Centrale5.dll: only read, not written
+TIMERS_READ_ONLY_MAJORS = frozenset({"1", "2", "3"})
+TIMERS_ACTIVE_ADDRESS_BY_MAJOR = {"1": 0x10089F34, "2": 0x10089F34}   # the others: TIMERS_ACTIVE_ADDRESS
 # The labels move with the firmware too: their address is in the panel's label
 # pointer table (extras.LABEL_POINTERS["timer"]); TIMER_LABELS_ADDRESS is 4.07's
 # Timer programming, as Prime/STUDIO reads it (firmware 4.07): 180 bytes per
@@ -26,6 +31,9 @@ TIMERS_ENABLED_ADDRESS_BY_MAJOR = {"4": TIMERS_ENABLED_ADDRESS, "5": 0x000063AC}
 # month from (0 = January), day from, month to, day to, hour on, minute on,
 # hour off, minute off. The last 4 bytes are left alone.
 TIMER_PROGRAM_ADDRESS = {"4": 0x14086544, "5": 0x140A0570}
+# 1.x to 3.x: read only (from Prime/STUDIO's Centrale5.dll, not tried on a
+# panel; no astronomical timers read there)
+TIMER_PROGRAM_READ_ADDRESS = {**TIMER_PROGRAM_ADDRESS, "1": 0x1406C650, "2": 0x1406C650, "3": 0x14086544}
 TIMER_PROGRAM_SIZE = 180
 TIMER_EXCEPTIONS_OFFSET = 56
 TIMER_EXCEPTIONS = 15
