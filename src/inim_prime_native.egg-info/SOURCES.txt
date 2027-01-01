@@ -71,6 +71,7 @@ tests/test_domotic_sms.py
 tests/test_double_zone.py
 tests/test_extras_power.py
 tests/test_extras_system_nexus.py
+tests/test_firmware_2.py
 tests/test_icons.py
 tests/test_init_cache.py
 tests/test_line_resistances.py

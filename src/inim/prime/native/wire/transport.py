@@ -304,7 +304,9 @@ class Transport:
 
         except asyncio.IncompleteReadError as exc:
             if self._logger:
-                self._logger.error(
+                # not an error by itself: the caller reconnects, and reports the
+                # panel when it does not come back
+                self._logger.warning(
                     "TRANSPORT -> Connection closed mid-response after %d bytes.",
                     len(exc.partial),
                 )

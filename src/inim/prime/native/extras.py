@@ -273,10 +273,11 @@ class LogRecord:
     tail: bytes             # user, flags, keypad, ...
 
 
-def record_indexes(info: LogInfo, count: int) -> list[int]:
-    """Indexes of the newest `count` records, oldest first."""
-    count = min(count, info.capacity)
-    newest = (info.next_index - 1) % info.capacity
+def record_indexes(info: LogInfo, count: int, skip: int = 0) -> list[int]:
+    """Indexes of the newest `count` records, oldest first, leaving out the
+    `skip` newest ones."""
+    count = max(0, min(count, info.capacity - skip))
+    newest = (info.next_index - 1 - skip) % info.capacity
     return [(newest - back) % info.capacity for back in range(count - 1, -1, -1)]
 
 
