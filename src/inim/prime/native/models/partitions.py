@@ -29,6 +29,7 @@ class PartitionStatus:
     partition_state: PartitionState
     alarm_memory: bool
     raw: bytes
+    tamper_memory: bool = False
 
 
     ### Constructors
@@ -48,6 +49,7 @@ class PartitionStatus:
                 partition_state = partition_state,
                 alarm_memory = alarm_memory,
                 raw = raw,
+                tamper_memory = cls.decode_tamper_memory(raw[2]),
             )
 
 
@@ -72,8 +74,17 @@ class PartitionStatus:
             alarm_memory = True
             if arming_status != ArmingStatus.DISARMED:
                 partition_state = PartitionState.ALARM
+        # Prime/STUDIO (AreeRealTime): first byte 1 = alarm, 2 = tamper
+        if partition_state is PartitionState.OK and byte_0 == 2:
+            partition_state = PartitionState.TAMPER
 
         return partition_state, alarm_memory
+
+    @staticmethod
+    def decode_tamper_memory(byte_2: int) -> bool:
+        """Prime/STUDIO (AreeRealTime): third byte, bit 0 alarm memory, bit 1
+        tamper memory."""
+        return bool(byte_2 & 0x02)
 
 
 

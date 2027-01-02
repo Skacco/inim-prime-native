@@ -21,6 +21,7 @@ class ZoneStatus:
     state: ZoneState
     bypass: bool
     alarm_memory: bool
+    tamper_memory: bool = False
 
     ### Static methods
     @staticmethod
@@ -34,6 +35,12 @@ class ZoneStatus:
             byte: int
     ) -> bool:
         return bool(byte & 0x01)
+
+    @staticmethod
+    def decode_tamper_memory_byte(byte: int) -> bool:
+        """Prime/STUDIO (ZoneRealTime): bit 1 tamper memory, bit 2 short circuit
+        memory, which it shows as tampering too."""
+        return bool(byte & 0x06)
 
     @staticmethod
     def decode_state_byte(
@@ -188,6 +195,7 @@ class SingleZone(ZoneTerminal):
             state = state,
             bypass = bypass,
             alarm_memory = alarm_memory,
+            tamper_memory = ZoneStatus.decode_tamper_memory_byte(terminal_status.raw[2]),
         )
 
         zone = Zone(
@@ -230,6 +238,7 @@ class SingleZone(ZoneTerminal):
                 state = self.decode_state(self.terminal_status.raw),
                 bypass = self.decode_bypass(self.terminal_status.raw),
                 alarm_memory = self.decode_alarm_memory(self.terminal_status.raw),
+                tamper_memory = ZoneStatus.decode_tamper_memory_byte(self.terminal_status.raw[2]),
             )
         else:
             self.zone.zone_status = None
@@ -299,6 +308,7 @@ class DoubleZone(ZoneTerminal):
             state = zone_0_state,
             bypass = zone_0_bypass,
             alarm_memory = zone_0_alarm_memory,
+            tamper_memory = ZoneStatus.decode_tamper_memory_byte(terminal_status.raw[2]),
         )
 
         zone_0 = Zone(
@@ -313,6 +323,7 @@ class DoubleZone(ZoneTerminal):
             state = zone_1_state,
             bypass = zone_1_bypass,
             alarm_memory = zone_1_alarm_memory,
+            tamper_memory = ZoneStatus.decode_tamper_memory_byte(terminal_status.raw[6]),
         )
 
         zone_1 = Zone(
@@ -364,12 +375,14 @@ class DoubleZone(ZoneTerminal):
                 state = zone_0_state,
                 bypass = zone_0_bypass,
                 alarm_memory = zone_0_alarm_memory,
+                tamper_memory = ZoneStatus.decode_tamper_memory_byte(self.terminal_status.raw[2]),
             )
 
             self.zone_1.zone_status = ZoneStatus(
                 state = zone_1_state,
                 bypass = zone_1_bypass,
                 alarm_memory = zone_1_alarm_memory,
+                tamper_memory = ZoneStatus.decode_tamper_memory_byte(self.terminal_status.raw[6]),
             )
         else:
             self.zone_0.zone_status = None
